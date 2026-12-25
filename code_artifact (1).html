@@ -1,0 +1,1531 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>สมุดเก็บนิยายส่วนตัว - Novel Notebook</title>
+    <!-- โหลด Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- โหลดฟอนต์ภาษาไทย Sarabun และ Noto Sans Thai จาก Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@300;400;500;600;700&family=Sarabun:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
+    <!-- โหลดไอคอน Lucide -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['"Noto Sans Thai"', '"Sarabun"', 'sans-serif'],
+                        serif: ['"Sarabun"', 'serif'],
+                    },
+                    colors: {
+                        paper: '#faf9f6',
+                        ink: '#2d2a26',
+                        accent: '#6b705c',
+                        accentLight: '#a5a58d',
+                        warmBorder: '#e6e2d8',
+                        sidebarBg: '#f3f1ec',
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            background-color: #faf9f6;
+            color: #2d2a26;
+        }
+        /* ปรับแต่ง Scrollbar ให้ดูมินิมอล */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #d6d2c4;
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #b8b3a2;
+        }
+        .fade-in {
+            animation: fadeIn 0.25s ease-in-out;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(4px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .loader {
+            border: 3px solid #e6e2d8;
+            border-top: 3px solid #6b705c;
+            border-radius: 50%;
+            width: 20px;
+            height: 20px;
+            animation: spin 1s linear infinite;
+            display: inline-block;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body class="font-sans antialiased overflow-hidden h-screen flex flex-col md:flex-row">
+
+    <!-- Overlay สำหรับมือถือเมื่อเปิด Sidebar -->
+    <div id="mobile-overlay" class="fixed inset-0 bg-black/30 z-20 hidden md:hidden transition-opacity" onclick="toggleSidebar()"></div>
+
+    <!-- แถบนำทางด้านข้าง (Sidebar) -->
+    <aside id="sidebar" class="fixed md:static inset-y-0 left-0 z-30 w-64 bg-sidebarBg border-r border-warmBorder flex flex-col transform -translate-x-full md:translate-x-0 transition-transform duration-300 ease-in-out">
+        <!-- ส่วนหัว Sidebar -->
+        <div class="p-5 border-b border-warmBorder flex items-center justify-between">
+            <div class="flex items-center gap-2.5 overflow-hidden">
+                <div class="w-8 h-8 rounded-lg bg-accent text-white flex items-center justify-center shrink-0">
+                    <i data-lucide="book-open" class="w-4 h-4"></i>
+                </div>
+                <div class="truncate">
+                    <h1 id="sidebar-novel-title" class="font-semibold text-sm truncate text-ink">ยังไม่ได้ตั้งชื่อเรื่อง</h1>
+                    <p class="text-xs text-stone-500">สมุดเก็บนิยายส่วนตัว</p>
+                </div>
+            </div>
+            <button onclick="toggleSidebar()" class="md:hidden p-1.5 rounded-lg hover:bg-stone-200/60 text-stone-600">
+                <i data-lucide="x" class="w-5 h-5"></i>
+            </button>
+        </div>
+
+        <!-- ส่วนสลับเรื่อง / สร้างเรื่องใหม่ -->
+        <div class="px-3 pt-3 pb-2 border-b border-warmBorder space-y-2">
+            <button onclick="navigate('bookshelf')" class="w-full flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium bg-white hover:bg-stone-50 border border-warmBorder text-ink rounded-lg transition-colors">
+                <i data-lucide="library" class="w-4 h-4 text-accent"></i> กลับไปคลังนิยายทั้งหมด
+            </button>
+            <div class="flex items-center gap-1.5">
+                <select id="novel-switcher" onchange="switchNovel(this.value)" 
+                    class="flex-1 min-w-0 px-2.5 py-1.5 text-xs font-medium bg-white border border-warmBorder rounded-lg focus:outline-none focus:ring-2 focus:ring-accent/30 truncate">
+                    <option value="default">เรื่องหลัก (ยังไม่ได้ตั้งชื่อ)</option>
+                </select>
+                <button onclick="createNewNovel()" title="สร้างเรื่องใหม่" 
+                    class="p-1.5 bg-accent hover:bg-stone-600 text-white rounded-lg shrink-0 transition-colors">
+                    <i data-lucide="plus" class="w-4 h-4"></i>
+                </button>
+            </div>
+        </div>
+
+        <!-- ช่องค้นหารวม (Global Search) -->
+        <div class="p-3 border-b border-warmBorder">
+            <div class="relative">
+                <i data-lucide="search" class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-stone-400"></i>
+                <input type="text" id="global-search-input" placeholder="ค้นหาทุกอย่าง..." 
+                    class="w-full pl-9 pr-3 py-2 text-sm bg-white border border-warmBorder rounded-lg focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent transition-all">
+            </div>
+        </div>
+
+        <!-- เมนูนำทาง -->
+        <nav class="flex-1 overflow-y-auto p-3 space-y-1">
+            <button onclick="navigate('overview')" data-nav="overview" class="nav-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors text-stone-700 hover:bg-stone-200/60">
+                <i data-lucide="layout-dashboard" class="w-4 h-4"></i> ภาพรวมเรื่อง
+            </button>
+            <button onclick="navigate('chapters')" data-nav="chapters" class="nav-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors text-stone-700 hover:bg-stone-200/60">
+                <i data-lucide="file-text" class="w-4 h-4"></i> บันทึกรายบท
+                <span id="badge-chapters" class="ml-auto text-xs bg-stone-200/80 text-stone-600 px-2 py-0.5 rounded-full">0</span>
+            </button>
+            <button onclick="navigate('characters')" data-nav="characters" class="nav-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors text-stone-700 hover:bg-stone-200/60">
+                <i data-lucide="users" class="w-4 h-4"></i> คลังตัวละคร
+                <span id="badge-characters" class="ml-auto text-xs bg-stone-200/80 text-stone-600 px-2 py-0.5 rounded-full">0</span>
+            </button>
+            <button onclick="navigate('relationships')" data-nav="relationships" class="nav-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors text-stone-700 hover:bg-stone-200/60">
+                <i data-lucide="git-fork" class="w-4 h-4"></i> ความสัมพันธ์ตัวละคร
+            </button>
+            <button onclick="navigate('timeline')" data-nav="timeline" class="nav-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors text-stone-700 hover:bg-stone-200/60">
+                <i data-lucide="clock" class="w-4 h-4"></i> ไทม์ไลน์เหตุการณ์
+            </button>
+            <button onclick="navigate('locations')" data-nav="locations" class="nav-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors text-stone-700 hover:bg-stone-200/60">
+                <i data-lucide="map-pin" class="w-4 h-4"></i> สถานที่
+            </button>
+            <button onclick="navigate('worldbuilding')" data-nav="worldbuilding" class="nav-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors text-stone-700 hover:bg-stone-200/60">
+                <i data-lucide="sparkles" class="w-4 h-4"></i> กฎและความเชื่อ
+            </button>
+            <button onclick="navigate('plotThreads')" data-nav="plotThreads" class="nav-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors text-stone-700 hover:bg-stone-200/60">
+                <i data-lucide="bookmark" class="w-4 h-4"></i> ปมที่ต้องติดตาม
+                <span id="badge-plots" class="ml-auto text-xs bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full">0</span>
+            </button>
+        </nav>
+
+        <!-- สถานะการเชื่อมต่อและบันทึกข้อมูล -->
+        <div class="p-3 border-t border-warmBorder text-xs text-stone-500 flex items-center justify-between">
+            <div class="flex items-center gap-1.5">
+                <span id="sync-dot" class="w-2 h-2 rounded-full bg-stone-400"></span>
+                <span id="sync-status">กำลังเชื่อมต่อ...</span>
+            </div>
+        </div>
+    </aside>
+
+    <!-- พื้นที่เนื้อหาหลัก -->
+    <main class="flex-1 flex flex-col h-full overflow-hidden bg-paper">
+        <!-- แถบด้านบน (สำหรับมือถือ และแสดงหัวข้อหน้า) -->
+        <header class="h-14 border-b border-warmBorder bg-white/70 backdrop-blur-sm px-4 flex items-center justify-between shrink-0">
+            <div class="flex items-center gap-3">
+                <button onclick="toggleSidebar()" class="md:hidden p-2 -ml-2 rounded-lg hover:bg-stone-100 text-stone-700">
+                    <i data-lucide="menu" class="w-5 h-5"></i>
+                </button>
+                <h2 id="page-title" class="font-semibold text-base text-ink">คลังนิยายทั้งหมด</h2>
+            </div>
+            <div id="header-actions" class="flex items-center gap-2"></div>
+        </header>
+
+        <!-- พื้นที่แสดงผลแต่ละหน้า -->
+        <div id="main-content" class="flex-1 overflow-y-auto p-4 md:p-8 max-w-5xl w-full mx-auto">
+            <!-- เนื้อหาจะถูก render ด้วย JavaScript -->
+        </div>
+    </main>
+
+    <!-- Modal สำหรับผลการค้นหารวม -->
+    <div id="search-modal" class="fixed inset-0 bg-black/40 z-50 hidden flex items-start justify-center pt-20 px-4">
+        <div class="bg-white rounded-2xl shadow-xl border border-warmBorder w-full max-w-2xl max-h-[70vh] flex flex-col overflow-hidden fade-in">
+            <div class="p-4 border-b border-warmBorder flex items-center justify-between">
+                <h3 class="font-semibold text-ink flex items-center gap-2">
+                    <i data-lucide="search" class="w-4 h-4 text-accent"></i> ผลการค้นหาสำหรับ "<span id="search-query-display"></span>"
+                </h3>
+                <button onclick="closeModal('search-modal')" class="p-1.5 rounded-lg hover:bg-stone-100 text-stone-500">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+            <div id="search-results-container" class="p-4 overflow-y-auto space-y-3"></div>
+        </div>
+    </div>
+
+    <!-- Modal แจ้งเตือน / แสดงผล AI -->
+    <div id="ai-result-modal" class="fixed inset-0 bg-black/40 z-50 hidden flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl shadow-xl border border-warmBorder w-full max-w-2xl max-h-[85vh] flex flex-col overflow-hidden fade-in">
+            <div class="p-4 border-b border-warmBorder flex items-center justify-between bg-stone-50">
+                <h3 id="ai-modal-title" class="font-semibold text-ink flex items-center gap-2">
+                    <i data-lucide="sparkles" class="w-4 h-4 text-accent"></i> ผลลัพธ์จาก AI
+                </h3>
+                <button onclick="closeModal('ai-result-modal')" class="p-1.5 rounded-lg hover:bg-stone-200 text-stone-500">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+            <div id="ai-modal-body" class="p-5 overflow-y-auto text-sm leading-relaxed whitespace-pre-wrap text-ink font-serif"></div>
+            <div class="p-3 border-t border-warmBorder bg-stone-50 flex justify-end">
+                <button onclick="closeModal('ai-result-modal')" class="px-4 py-2 bg-stone-200 hover:bg-stone-300 text-stone-800 rounded-lg text-sm font-medium transition-colors">ปิดหน้าต่าง</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- กล่องยืนยันการลบ (Custom Confirm Modal แทน confirm()) -->
+    <div id="confirm-modal" class="fixed inset-0 bg-black/40 z-50 hidden flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl shadow-xl border border-warmBorder w-full max-w-sm p-6 fade-in">
+            <h3 class="font-semibold text-lg text-ink mb-2">ยืนยันการลบข้อมูล</h3>
+            <p id="confirm-message" class="text-sm text-stone-600 mb-6">คุณแน่ใจหรือไม่ว่าต้องการลบรายการนี้? การกระทำนี้ไม่สามารถย้อนกลับได้</p>
+            <div class="flex justify-end gap-2">
+                <button onclick="closeModal('confirm-modal')" class="px-4 py-2 rounded-lg text-sm font-medium text-stone-600 hover:bg-stone-100">ยกเลิก</button>
+                <button id="confirm-delete-btn" class="px-4 py-2 rounded-lg text-sm font-medium bg-red-600 text-white hover:bg-red-700">ลบข้อมูล</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast แจ้งเตือนสั้นๆ -->
+    <div id="toast" class="fixed bottom-5 right-5 z-50 bg-ink text-white px-4 py-2.5 rounded-xl shadow-lg text-sm transform translate-y-20 opacity-0 transition-all duration-300 flex items-center gap-2">
+        <i data-lucide="check-circle" class="w-4 h-4 text-emerald-400"></i>
+        <span id="toast-message">บันทึกข้อมูลเรียบร้อย</span>
+    </div>
+
+    <!-- สคริปต์หลัก (Firebase + Application Logic + Gemini API) -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // ตัวแปรสภาพแวดล้อมสำหรับ Firebase
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'novel-notebook-default';
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null;
+
+        let db = null;
+        let auth = null;
+        let currentUser = null;
+        let activeUnsubscribers = [];
+
+        // สถานะข้อมูลทั้งหมดในแอป (รองรับหลายเรื่อง)
+        window.appState = {
+            currentNovelId: 'default',
+            novels: [{ id: 'default', title: 'เรื่องหลัก (ยังไม่ได้ตั้งชื่อ)', createdAt: Date.now() }],
+            currentView: 'bookshelf',
+            editingId: null,
+            overview: {
+                title: '',
+                tagline: '',
+                genre: '',
+                tags: [],
+                status: 'กำลังวางโครงเรื่อง'
+            },
+            chapters: [],
+            characters: [],
+            relationships: [],
+            timeline: [],
+            locations: [],
+            worldbuilding: [],
+            plotThreads: []
+        };
+
+        // คีย์ API ของ Gemini (ปล่อยว่างไว้เพื่อให้สภาพแวดล้อม Canvas จัดการให้อัตโนมัติ)
+        const apiKey = "";
+
+        // เริ่มต้นเชื่อมต่อ Firebase
+        async function initFirebase() {
+            const syncDot = document.getElementById('sync-dot');
+            const syncStatus = document.getElementById('sync-status');
+
+            if (!firebaseConfig) {
+                syncDot.className = "w-2 h-2 rounded-full bg-amber-500";
+                syncStatus.textContent = "โหมดออฟไลน์ (ชั่วคราว)";
+                renderView();
+                return;
+            }
+
+            try {
+                const app = initializeApp(firebaseConfig);
+                auth = getAuth(app);
+                db = getFirestore(app);
+
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    await signInWithCustomToken(auth, __initial_auth_token);
+                } else {
+                    await signInAnonymously(auth);
+                }
+
+                onAuthStateChanged(auth, (user) => {
+                    if (user) {
+                        currentUser = user;
+                        syncDot.className = "w-2 h-2 rounded-full bg-emerald-500";
+                        syncStatus.textContent = "บันทึกอัตโนมัติ (ออนไลน์)";
+                        setupListeners();
+                    }
+                });
+            } catch (error) {
+                console.error("Firebase init error:", error);
+                syncDot.className = "w-2 h-2 rounded-full bg-red-500";
+                syncStatus.textContent = "เชื่อมต่อฐานข้อมูลไม่สำเร็จ";
+                renderView();
+            }
+        }
+
+        // ดักฟังการเปลี่ยนแปลงข้อมูลแบบ Real-time จาก Firestore
+        function setupListeners() {
+            if (!db || !currentUser) return;
+            const userId = currentUser.uid;
+
+            // ดักฟังรายชื่อนิยายทั้งหมด
+            const novelsColRef = collection(db, 'artifacts', appId, 'users', userId, 'novels');
+            onSnapshot(novelsColRef, (snapshot) => {
+                const list = [];
+                snapshot.forEach(d => list.push({ id: d.id, ...d.data() }));
+                if (list.length === 0) {
+                    list.push({ id: 'default', title: 'เรื่องหลัก (ยังไม่ได้ตั้งชื่อ)', createdAt: Date.now() });
+                }
+                list.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+                window.appState.novels = list;
+                updateNovelSwitcher();
+                if (window.appState.currentView === 'bookshelf') renderView();
+            }, (err) => console.error("Novels list error:", err));
+
+            // ดักฟังข้อมูลของเรื่องที่เปิดอยู่
+            attachNovelDataListeners(window.appState.currentNovelId);
+        }
+
+        function attachNovelDataListeners(novelId) {
+            activeUnsubscribers.forEach(unsub => unsub());
+            activeUnsubscribers = [];
+
+            if (!db || !currentUser) return;
+            const userId = currentUser.uid;
+
+            window.appState.overview = { title: '', tagline: '', genre: '', tags: [], status: 'กำลังวางโครงเรื่อง' };
+            window.appState.chapters = [];
+            window.appState.characters = [];
+            window.appState.relationships = [];
+            window.appState.timeline = [];
+            window.appState.locations = [];
+            window.appState.worldbuilding = [];
+            window.appState.plotThreads = [];
+
+            // 1. ข้อมูลภาพรวมเรื่อง
+            const overviewRef = novelId === 'default'
+                ? doc(db, 'artifacts', appId, 'users', userId, 'overview', 'main')
+                : doc(db, 'artifacts', appId, 'users', userId, 'novels', novelId, 'overview', 'main');
+
+            activeUnsubscribers.push(onSnapshot(overviewRef, (docSnap) => {
+                if (docSnap.exists()) {
+                    window.appState.overview = { ...window.appState.overview, ...docSnap.data() };
+                }
+                updateSidebarAndBadges();
+                if (window.appState.currentView === 'overview') renderView();
+            }, (err) => console.error("Overview snapshot error:", err)));
+
+            // 2. คอลเลกชันรายการต่างๆ
+            const collections = ['chapters', 'characters', 'relationships', 'timeline', 'locations', 'worldbuilding', 'plotThreads'];
+            collections.forEach(colName => {
+                const colRef = novelId === 'default'
+                    ? collection(db, 'artifacts', appId, 'users', userId, colName)
+                    : collection(db, 'artifacts', appId, 'users', userId, 'novels', novelId, colName);
+
+                activeUnsubscribers.push(onSnapshot(colRef, (snapshot) => {
+                    const items = [];
+                    snapshot.forEach(d => items.push({ id: d.id, ...d.data() }));
+                    items.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+                    window.appState[colName] = items;
+                    updateSidebarAndBadges();
+                    if (window.appState.currentView === colName && !window.appState.editingId) {
+                        renderView();
+                    }
+                }, (err) => console.error(`${colName} snapshot error:`, err)));
+            });
+        }
+
+        // สลับไปยังนิยายเรื่องอื่น
+        window.switchNovel = function(novelId) {
+            if (!novelId) return;
+            window.appState.currentNovelId = novelId;
+            window.appState.editingId = null;
+            window.appState.currentView = 'overview';
+            attachNovelDataListeners(novelId);
+            updateNovelSwitcher();
+            updateSidebarAndBadges();
+            renderView();
+            showToast("สลับสมุดนิยายเรียบร้อย");
+        };
+
+        // สร้างสมุดนิยายเรื่องใหม่
+        window.createNewNovel = async function() {
+            const newId = 'novel_' + Date.now().toString(36);
+            const newNovel = { id: newId, title: 'นิยายเรื่องใหม่ (ยังไม่ตั้งชื่อ)', createdAt: Date.now() };
+            window.appState.novels.push(newNovel);
+            window.appState.currentNovelId = newId;
+            window.appState.editingId = null;
+            window.appState.currentView = 'overview';
+
+            if (db && currentUser) {
+                try {
+                    const ref = doc(db, 'artifacts', appId, 'users', currentUser.uid, 'novels', newId);
+                    await setDoc(ref, { title: newNovel.title, createdAt: newNovel.createdAt });
+                } catch (e) {
+                    console.error("Create novel error:", e);
+                }
+            }
+            attachNovelDataListeners(newId);
+            updateNovelSwitcher();
+            updateSidebarAndBadges();
+            renderView();
+            showToast("สร้างสมุดนิยายเรื่องใหม่แล้ว!");
+        };
+
+        // ฟังก์ชันบันทึกข้อมูลลง Firestore
+        window.saveDocData = async function(colName, id, data) {
+            if (!data.createdAt) data.createdAt = Date.now();
+            data.updatedAt = Date.now();
+            const novelId = window.appState.currentNovelId;
+
+            if (colName === 'overview') {
+                window.appState.overview = data;
+                const nIdx = window.appState.novels.findIndex(n => n.id === novelId);
+                if (nIdx >= 0 && data.title) {
+                    window.appState.novels[nIdx].title = data.title;
+                    updateNovelSwitcher();
+                }
+            } else {
+                const idx = window.appState[colName].findIndex(x => x.id === id);
+                if (idx >= 0) window.appState[colName][idx] = { id, ...data };
+                else window.appState[colName].push({ id, ...data });
+            }
+            updateSidebarAndBadges();
+
+            if (db && currentUser) {
+                try {
+                    const ref = novelId === 'default'
+                        ? doc(db, 'artifacts', appId, 'users', currentUser.uid, colName, id)
+                        : doc(db, 'artifacts', appId, 'users', currentUser.uid, 'novels', novelId, colName, id);
+                    await setDoc(ref, data, { merge: true });
+
+                    if (colName === 'overview' && data.title) {
+                        const novelRef = doc(db, 'artifacts', appId, 'users', currentUser.uid, 'novels', novelId);
+                        await setDoc(novelRef, { title: data.title, updatedAt: Date.now() }, { merge: true });
+                    }
+                    showToast("บันทึกข้อมูลเรียบร้อย");
+                } catch (e) {
+                    console.error("Save error:", e);
+                    showToast("เกิดข้อผิดพลาดในการบันทึก", true);
+                }
+            } else {
+                showToast("บันทึกในหน่วยความจำชั่วคราวแล้ว");
+            }
+        };
+
+        // ฟังก์ชันลบข้อมูลจาก Firestore
+        window.deleteDocData = async function(colName, id) {
+            const novelId = window.appState.currentNovelId;
+            window.appState[colName] = window.appState[colName].filter(x => x.id !== id);
+            updateSidebarAndBadges();
+            renderView();
+
+            if (db && currentUser) {
+                try {
+                    const ref = novelId === 'default'
+                        ? doc(db, 'artifacts', appId, 'users', currentUser.uid, colName, id)
+                        : doc(db, 'artifacts', appId, 'users', currentUser.uid, 'novels', novelId, colName, id);
+                    await deleteDoc(ref);
+                    showToast("ลบข้อมูลเรียบร้อย");
+                } catch (e) {
+                    console.error("Delete error:", e);
+                    showToast("เกิดข้อผิดพลาดในการลบ", true);
+                }
+            }
+        };
+
+        // เรียกใช้ Gemini API (Text Generation) พร้อม Exponential Backoff
+        window.callGeminiText = async function(prompt, systemInstruction = "") {
+            const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
+            const payload = {
+                contents: [{ parts: [{ text: prompt }] }],
+                ...(systemInstruction && { systemInstruction: { parts: [{ text: systemInstruction }] } })
+            };
+
+            let delay = 1000;
+            for (let i = 0; i < 3; i++) {
+                try {
+                    const response = await fetch(apiUrl, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+                    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                    const result = await response.json();
+                    return result.candidates?.[0]?.content?.parts?.[0]?.text || "ไม่ได้รับคำตอบจาก AI";
+                } catch (error) {
+                    if (i === 2) throw error;
+                    await new Promise(res => setTimeout(res, delay));
+                    delay *= 2;
+                }
+            }
+        };
+
+        // เรียกใช้ Gemini API (Image Generation) สำหรับสร้างภาพตัวละคร
+        window.callGeminiImage = async function(prompt) {
+            const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite-image:generateContent?key=${apiKey}`;
+            const payload = {
+                contents: [{ parts: [{ text: prompt }] }],
+                generationConfig: { responseModalities: ['TEXT', 'IMAGE'] }
+            };
+
+            const response = await fetch(apiUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            const result = await response.json();
+            const base64Data = result?.candidates?.[0]?.content?.parts?.find(p => p.inlineData)?.inlineData?.data;
+            if (!base64Data) throw new Error("ไม่พบข้อมูลรูปภาพจาก AI");
+            return `data:image/png;base64,${base64Data}`;
+        };
+
+        initFirebase();
+    </script>
+
+    <!-- สคริปต์จัดการ UI และการแสดงผลแต่ละหน้า -->
+    <script>
+        window.appState = window.appState || {
+            currentNovelId: 'default',
+            novels: [{ id: 'default', title: 'เรื่องหลัก (ยังไม่ได้ตั้งชื่อ)', createdAt: Date.now() }],
+            currentView: 'bookshelf',
+            editingId: null,
+            overview: {
+                title: '',
+                tagline: '',
+                genre: '',
+                tags: [],
+                status: 'กำลังวางโครงเรื่อง'
+            },
+            chapters: [],
+            characters: [],
+            relationships: [],
+            timeline: [],
+            locations: [],
+            worldbuilding: [],
+            plotThreads: []
+        };
+
+        function updateNovelSwitcher() {
+            const select = document.getElementById('novel-switcher');
+            if (!select) return;
+            select.innerHTML = window.appState.novels.map(n => 
+                `<option value="${n.id}" ${n.id === window.appState.currentNovelId ? 'selected' : ''}>${escapeHtml(n.title || 'ยังไม่ได้ตั้งชื่อเรื่อง')}</option>`
+            ).join('');
+        }
+
+        function generateId() {
+            return 'id_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 7);
+        }
+
+        function toggleSidebar() {
+            const sidebar = document.getElementById('sidebar');
+            const overlay = document.getElementById('mobile-overlay');
+            sidebar.classList.toggle('-translate-x-full');
+            overlay.classList.toggle('hidden');
+        }
+
+        function navigate(view, editId = null) {
+            window.appState.currentView = view;
+            window.appState.editingId = editId;
+            if (window.innerWidth < 768) {
+                document.getElementById('sidebar').classList.add('-translate-x-full');
+                document.getElementById('mobile-overlay').classList.add('hidden');
+            }
+            updateSidebarAndBadges();
+            renderView();
+        }
+
+        function updateSidebarAndBadges() {
+            const title = window.appState.overview.title?.trim();
+            document.getElementById('sidebar-novel-title').textContent = title || 'ยังไม่ได้ตั้งชื่อเรื่อง';
+
+            document.getElementById('badge-chapters').textContent = window.appState.chapters.length;
+            document.getElementById('badge-characters').textContent = window.appState.characters.length;
+            const unresolvedPlots = window.appState.plotThreads.filter(p => p.status !== 'คลี่คลายแล้ว').length;
+            document.getElementById('badge-plots').textContent = unresolvedPlots;
+
+            document.querySelectorAll('.nav-btn').forEach(btn => {
+                if (btn.dataset.nav === window.appState.currentView) {
+                    btn.classList.add('bg-accent', 'text-white', 'shadow-sm');
+                    btn.classList.remove('text-stone-700', 'hover:bg-stone-200/60');
+                } else {
+                    btn.classList.remove('bg-accent', 'text-white', 'shadow-sm');
+                    btn.classList.add('text-stone-700', 'hover:bg-stone-200/60');
+                }
+            });
+        }
+
+        function showToast(msg, isError = false) {
+            const toast = document.getElementById('toast');
+            const toastMsg = document.getElementById('toast-message');
+            toastMsg.textContent = msg;
+            toast.className = `fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl shadow-lg text-sm transition-all duration-300 flex items-center gap-2 ${isError ? 'bg-red-700 text-white' : 'bg-ink text-white'}`;
+            toast.classList.remove('translate-y-20', 'opacity-0');
+            setTimeout(() => {
+                toast.classList.add('translate-y-20', 'opacity-0');
+            }, 3000);
+        }
+
+        function openModal(id) { document.getElementById(id).classList.remove('hidden'); }
+        function closeModal(id) { document.getElementById(id).classList.add('hidden'); }
+
+        let pendingDeleteAction = null;
+        function confirmDelete(colName, id, label = "รายการนี้") {
+            document.getElementById('confirm-message').textContent = `คุณแน่ใจหรือไม่ว่าต้องการลบ "${label}"? ข้อมูลจะถูกลบถาวร`;
+            pendingDeleteAction = () => {
+                window.deleteDocData(colName, id);
+                closeModal('confirm-modal');
+            };
+            document.getElementById('confirm-delete-btn').onclick = pendingDeleteAction;
+            openModal('confirm-modal');
+        }
+
+        function showAIModal(title, content, isLoading = false) {
+            document.getElementById('ai-modal-title').innerHTML = `<i data-lucide="sparkles" class="w-4 h-4 text-accent"></i> ${title}`;
+            const body = document.getElementById('ai-modal-body');
+            if (isLoading) {
+                body.innerHTML = `<div class="flex flex-col items-center justify-center py-10 gap-3 text-stone-500">
+                    <div class="loader"></div>
+                    <p>${content}</p>
+                </div>`;
+            } else {
+                body.textContent = content;
+            }
+            lucide.createIcons();
+            openModal('ai-result-modal');
+        }
+
+        function renderView() {
+            const view = window.appState.currentView;
+            const editId = window.appState.editingId;
+            const container = document.getElementById('main-content');
+            const headerActions = document.getElementById('header-actions');
+            const pageTitle = document.getElementById('page-title');
+
+            headerActions.innerHTML = '';
+
+            switch (view) {
+                case 'bookshelf':
+                    pageTitle.textContent = 'คลังนิยายทั้งหมด';
+                    headerActions.innerHTML = `<button onclick="createNewNovel()" class="flex items-center gap-1.5 px-3 py-1.5 bg-accent hover:bg-stone-600 text-white rounded-lg text-sm font-medium transition-colors"><i data-lucide="plus" class="w-4 h-4"></i> สร้างเรื่องใหม่</button>`;
+                    renderBookshelf(container);
+                    break;
+                case 'overview':
+                    pageTitle.textContent = 'ภาพรวมเรื่อง';
+                    renderOverview(container);
+                    break;
+                case 'chapters':
+                    pageTitle.textContent = editId ? 'แก้ไขบันทึกรายบท' : 'บันทึกรายบท';
+                    if (!editId) headerActions.innerHTML = `<button onclick="navigate('chapters', 'new')" class="flex items-center gap-1.5 px-3 py-1.5 bg-accent hover:bg-stone-600 text-white rounded-lg text-sm font-medium transition-colors"><i data-lucide="plus" class="w-4 h-4"></i> เพิ่มบทใหม่</button>`;
+                    editId ? renderChapterForm(container, editId) : renderChaptersList(container);
+                    break;
+                case 'characters':
+                    pageTitle.textContent = editId ? 'ข้อมูลตัวละคร' : 'คลังตัวละคร';
+                    if (!editId) headerActions.innerHTML = `<button onclick="navigate('characters', 'new')" class="flex items-center gap-1.5 px-3 py-1.5 bg-accent hover:bg-stone-600 text-white rounded-lg text-sm font-medium transition-colors"><i data-lucide="plus" class="w-4 h-4"></i> เพิ่มตัวละคร</button>`;
+                    editId ? renderCharacterForm(container, editId) : renderCharactersList(container);
+                    break;
+                case 'relationships':
+                    pageTitle.textContent = 'ความสัมพันธ์ระหว่างตัวละคร';
+                    renderRelationships(container, headerActions);
+                    break;
+                case 'timeline':
+                    pageTitle.textContent = 'ไทม์ไลน์เหตุการณ์';
+                    renderTimeline(container, headerActions);
+                    break;
+                case 'locations':
+                    pageTitle.textContent = 'สถานที่';
+                    renderLocations(container, headerActions);
+                    break;
+                case 'worldbuilding':
+                    pageTitle.textContent = 'กฎและความเชื่อในเรื่อง';
+                    renderWorldbuilding(container, headerActions);
+                    break;
+                case 'plotThreads':
+                    pageTitle.textContent = 'ปมที่ต้องติดตาม';
+                    renderPlotThreads(container, headerActions);
+                    break;
+            }
+            lucide.createIcons();
+        }
+
+        function renderBookshelf(container) {
+            const novels = window.appState.novels;
+            container.innerHTML = `
+                <div class="space-y-6 fade-in">
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-warmBorder">
+                        <div>
+                            <h3 class="text-lg font-semibold text-ink">สมุดเก็บนิยายของคุณ</h3>
+                            <p class="text-sm text-stone-500 mt-0.5">เลือกเรื่องที่ต้องการทำงานต่อ หรือสร้างสมุดเล่มใหม่แยกต่างหาก</p>
+                        </div>
+                        <button onclick="createNewNovel()" class="px-5 py-2.5 bg-accent hover:bg-stone-600 text-white rounded-xl text-sm font-medium flex items-center justify-center gap-2 shrink-0 transition-colors">
+                            <i data-lucide="plus" class="w-4 h-4"></i> สร้างเรื่องใหม่
+                        </button>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                        ${novels.map(n => `
+                            <div onclick="switchNovel('${n.id}')" class="bg-white p-5 rounded-2xl border ${n.id === window.appState.currentNovelId ? 'border-accent ring-1 ring-accent/30' : 'border-warmBorder'} hover:border-accent cursor-pointer transition-all flex flex-col justify-between min-h-[150px] group">
+                                <div>
+                                    <div class="w-10 h-10 rounded-xl bg-stone-100 group-hover:bg-accent/10 text-accent flex items-center justify-center mb-3 transition-colors">
+                                        <i data-lucide="book" class="w-5 h-5"></i>
+                                    </div>
+                                    <h4 class="font-semibold text-ink text-base line-clamp-2">${escapeHtml(n.title || 'ยังไม่ได้ตั้งชื่อเรื่อง')}</h4>
+                                    ${Array.isArray(n.tags) && n.tags.length > 0 ? `
+                                        <div class="flex flex-wrap gap-1.5 mt-2.5">
+                                            ${n.tags.slice(0, 4).map(t => `<span class="text-[11px] px-2 py-0.5 rounded-full bg-stone-100 text-stone-600">#${escapeHtml(t)}</span>`).join('')}
+                                        </div>
+                                    ` : ''}
+                                </div>
+                                <div class="flex items-center justify-between mt-4 pt-3 border-t border-warmBorder/60 text-xs text-stone-500">
+                                    <span>${n.id === window.appState.currentNovelId ? 'กำลังเปิดใช้งาน' : 'กดเพื่อเปิดสมุด'}</span>
+                                    <i data-lucide="arrow-right" class="w-4 h-4 text-stone-400 group-hover:text-accent group-hover:translate-x-0.5 transition-all"></i>
+                                </div>
+                            </div>
+                        `).join('')}
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderOverview(container) {
+            const ov = window.appState.overview;
+            const currentTags = Array.isArray(ov.tags) ? ov.tags : [];
+            const totalChapters = window.appState.chapters.length;
+            const totalChars = window.appState.characters.length;
+            const unresolvedPlots = window.appState.plotThreads.filter(p => p.status !== 'คลี่คลายแล้ว').length;
+
+            container.innerHTML = `
+                <div class="space-y-6 fade-in">
+                    <div class="grid grid-cols-3 gap-3 md:gap-5">
+                        <div onclick="navigate('chapters')" class="bg-white p-4 rounded-2xl border border-warmBorder cursor-pointer hover:border-accent transition-colors">
+                            <p class="text-xs md:text-sm text-stone-500">จำนวนบททั้งหมด</p>
+                            <p class="text-2xl md:text-3xl font-bold text-ink mt-1">${totalChapters}</p>
+                        </div>
+                        <div onclick="navigate('characters')" class="bg-white p-4 rounded-2xl border border-warmBorder cursor-pointer hover:border-accent transition-colors">
+                            <p class="text-xs md:text-sm text-stone-500">ตัวละครในคลัง</p>
+                            <p class="text-2xl md:text-3xl font-bold text-ink mt-1">${totalChars}</p>
+                        </div>
+                        <div onclick="navigate('plotThreads')" class="bg-white p-4 rounded-2xl border border-warmBorder cursor-pointer hover:border-amber-400 transition-colors">
+                            <p class="text-xs md:text-sm text-stone-500">ปมที่ยังไม่คลี่คลาย</p>
+                            <p class="text-2xl md:text-3xl font-bold text-amber-700 mt-1">${unresolvedPlots}</p>
+                        </div>
+                    </div>
+
+                    <div class="bg-white p-6 rounded-2xl border border-warmBorder space-y-5">
+                        <div>
+                            <label class="block text-sm font-medium text-stone-700 mb-1.5">แท็ก (Tags)</label>
+                            <div class="bg-paper border border-warmBorder rounded-xl p-2.5 focus-within:ring-2 focus:ring-accent/30 focus-within:border-accent">
+                                <div id="ov-tags-chips" class="flex flex-wrap gap-1.5 mb-2 ${currentTags.length === 0 ? 'hidden' : ''}">
+                                    ${currentTags.map((tag, i) => `
+                                        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs bg-accent/10 text-accent font-medium">
+                                            #${escapeHtml(tag)}
+                                            <button type="button" onclick="removeOverviewTag(${i})" class="hover:text-red-600 leading-none" aria-label="ลบแท็ก">×</button>
+                                        </span>
+                                    `).join('')}
+                                </div>
+                                <input type="text" id="ov-tags-input"
+                                    onkeydown="handleOverviewTagKeydown(event)"
+                                    placeholder="พิมพ์แท็กแล้วกด Enter หรือจุลภาค (,) เช่น เกิดใหม่, ระบบ, พระเอกฉลาด"
+                                    class="w-full px-1.5 py-1 text-sm bg-transparent focus:outline-none">
+                            </div>
+                            <p class="text-xs text-stone-400 mt-1">กด Enter หรือ , เพื่อเพิ่มแท็ก สามารถคลิก × เพื่อลบออกได้</p>
+                        </div>
+
+                        <div>
+                            <label class="block text-sm font-medium text-stone-700 mb-1.5">คำโปรย / เรื่องย่อสั้นๆ</label>
+        function getOverviewTagsFromDom() {
+            const chips = Array.from(document.querySelectorAll('#ov-tags-chips span')).map(el => {
+                const raw = el.textContent || '';
+                return raw.replace(/×$/, '').trim().replace(/^#/, '');
+            }).filter(Boolean);
+
+            const pending = (document.getElementById('ov-tags-input')?.value || '')
+                .split(',')
+                .map(t => t.trim().replace(/^#/, ''))
+                .filter(Boolean);
+
+            return Array.from(new Set([...chips, ...pending]));
+        }
+
+        function renderOverviewTagChips(tags) {
+            const box = document.getElementById('ov-tags-chips');
+            if (!box) return;
+            if (!tags || tags.length === 0) {
+                box.classList.add('hidden');
+                box.innerHTML = '';
+                return;
+            }
+            box.classList.remove('hidden');
+            box.innerHTML = tags.map((tag, i) => `
+                <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs bg-accent/10 text-accent font-medium">
+                    #${escapeHtml(tag)}
+                    <button type="button" onclick="removeOverviewTag(${i})" class="hover:text-red-600 leading-none" aria-label="ลบแท็ก">×</button>
+                </span>
+            `).join('');
+        }
+
+        function handleOverviewTagKeydown(event) {
+            if (event.key === 'Enter' || event.key === ',') {
+                event.preventDefault();
+                const input = document.getElementById('ov-tags-input');
+                if (!input) return;
+                const incoming = input.value.split(',').map(t => t.trim().replace(/^#/, '')).filter(Boolean);
+                if (incoming.length === 0) return;
+                const existing = getOverviewTagsFromDom();
+                const merged = Array.from(new Set([...existing, ...incoming]));
+                window.appState.overview.tags = merged;
+                input.value = '';
+                renderOverviewTagChips(merged);
+            }
+        }
+
+        function removeOverviewTag(index) {
+            const current = getOverviewTagsFromDom();
+            current.splice(index, 1);
+            window.appState.overview.tags = current;
+            renderOverviewTagChips(current);
+        }
+
+        function saveOverview() {
+            const genreSelect = document.getElementById('ov-genre-select');
+            const genreCustom = document.getElementById('ov-genre-custom');
+            const genreValue = genreSelect.value === 'อื่นๆ' ? genreCustom.value.trim() : genreSelect.value;
+            const tagsValue = getOverviewTagsFromDom();
+
+            const data = {
+                title: document.getElementById('ov-title').value,
+                genre: genreValue,
+                tags: tagsValue,
+                status: document.getElementById('ov-status').value,
+                tagline: document.getElementById('ov-tagline').value
+            };
+            window.saveDocData('overview', 'main', data);
+        }
+
+        function renderChaptersList(container) {
+            const chapters = window.appState.chapters;
+            if (chapters.length === 0) {
+                container.innerHTML = renderEmptyState('file-text', 'ยังไม่มีบันทึกรายบท', 'คลิก "เพิ่มบทใหม่" เพื่อเริ่มวางต้นฉบับและสรุปเนื้อหาของแต่ละตอน');
+                return;
+            }
+            container.innerHTML = `
+                <div class="space-y-3 fade-in">
+                    ${chapters.map((ch, idx) => `
+                        <div class="bg-white p-5 rounded-2xl border border-warmBorder hover:border-accent/60 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                            <div class="cursor-pointer flex-1" onclick="navigate('chapters', '${ch.id}')">
+                                <div class="flex items-center gap-2 mb-1">
+                                    <span class="text-xs font-medium px-2 py-0.5 rounded bg-stone-100 text-stone-600">บทที่ ${idx + 1}</span>
+                                    <h3 class="font-semibold text-ink text-base">${escapeHtml(ch.title || 'ไม่มีชื่อบท')}</h3>
+                                </div>
+                                <p class="text-sm text-stone-500 line-clamp-2">${escapeHtml(ch.summary || 'ยังไม่มีบทสรุปย่อ')}</p>
+                            </div>
+                            <div class="flex items-center gap-2 shrink-0">
+                                <button onclick="navigate('chapters', '${ch.id}')" class="px-3 py-1.5 text-sm bg-stone-100 hover:bg-stone-200 text-stone-700 rounded-lg transition-colors">เปิดเขียน</button>
+                                <button onclick="confirmDelete('chapters', '${ch.id}', '${escapeHtml(ch.title || 'บทนี้')}')" class="p-1.5 text-stone-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors">
+                                    <i data-lucide="trash-2" class="w-4 h-4"></i>
+                                </button>
+                            </div>
+                        </div>
+                    `).join('')}
+                </div>
+            `;
+        }
+
+        function renderChapterForm(container, editId) {
+            const isNew = editId === 'new';
+            const ch = isNew ? { title: '', content: '', summary: '', characters: [] } : (window.appState.chapters.find(x => x.id === editId) || {});
+            const selectedChars = ch.characters || [];
+
+            container.innerHTML = `
+                <div class="space-y-5 fade-in pb-10">
+                    <button onclick="navigate('chapters')" class="text-sm text-stone-500 hover:text-ink flex items-center gap-1">
+                        <i data-lucide="arrow-left" class="w-4 h-4"></i> กลับไปหน้ารายการบท
+                    </button>
+
+                    <div class="bg-white p-6 rounded-2xl border border-warmBorder space-y-5">
+                        <div>
+                            <label class="block text-sm font-medium text-stone-700 mb-1.5">ชื่อบท / ตอน</label>
+                            <input type="text" id="ch-title" value="${escapeHtml(ch.title || '')}" placeholder="เช่น บทที่ 1: จุดเริ่มต้น..." 
+                                class="w-full px-4 py-2.5 text-base font-medium bg-paper border border-warmBorder rounded-xl focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent">
+                        </div>
+
+                        <div>
+                            <div class="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                                <label class="text-sm font-medium text-stone-700">ต้นฉบับนิยาย</label>
+                                <div class="flex items-center gap-2">
+                                    <button type="button" onclick="runAIProofread()" class="px-3 py-1 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-lg text-xs font-medium flex items-center gap-1 transition-colors">
+                                        <i data-lucide="spell-check" class="w-3.5 h-3.5"></i> AI ตรวจคำผิด
+                                    </button>
+                                    <button type="button" onclick="runAIContinue()" class="px-3 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-lg text-xs font-medium flex items-center gap-1 transition-colors">
+                                        <i data-lucide="sparkles" class="w-3.5 h-3.5"></i> AI ช่วยคิดต่อ
+                                    </button>
+                                </div>
+                            </div>
+                            <textarea id="ch-content" rows="12" placeholder="วางหรือเขียนต้นฉบับนิยายของคุณที่นี่..." 
+                                class="w-full px-4 py-3 font-serif text-base leading-relaxed bg-paper border border-warmBorder rounded-xl focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent resize-y">${escapeHtml(ch.content || '')}</textarea>
+                        </div>
+
+                        <div>
+                            <label class="block text-sm font-medium text-stone-700 mb-1.5">บทสรุปย่อของบทนี้</label>
+                            <textarea id="ch-summary" rows="3" placeholder="สรุปเหตุการณ์สำคัญที่เกิดขึ้นในบทนี้..." 
+                                class="w-full px-4 py-2.5 bg-paper border border-warmBorder rounded-xl focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent resize-y">${escapeHtml(ch.summary || '')}</textarea>
+                        </div>
+
+                        <div>
+                            <label class="block text-sm font-medium text-stone-700 mb-2">ตัวละครที่ปรากฏในบทนี้</label>
+                            ${window.appState.characters.length === 0 
+                                ? `<p class="text-xs text-stone-400">ยังไม่มีตัวละครในคลัง (สามารถไปเพิ่มได้ที่เมนูคลังตัวละคร)</p>`
+                                : `<div class="flex flex-wrap gap-2">
+                                    ${window.appState.characters.map(c => `
+                                        <label class="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-warmBorder text-sm select-none hover:bg-stone-50">
+                                            <input type="checkbox" class="ch-char-cb accent-accent" value="${c.id}" ${selectedChars.includes(c.id) ? 'checked' : ''}>
+                                            <span>${escapeHtml(c.name || 'ไม่มีชื่อ')}</span>
+                                        </label>
+                                    `).join('')}
+                                </div>`
+                            }
+                        </div>
+
+                        <div class="flex justify-end gap-2 pt-3 border-t border-warmBorder">
+                            <button onclick="navigate('chapters')" class="px-5 py-2 rounded-xl text-sm text-stone-600 hover:bg-stone-100">ยกเลิก</button>
+                            <button onclick="saveChapter('${editId}')" class="px-6 py-2 bg-accent hover:bg-stone-600 text-white rounded-xl text-sm font-medium flex items-center gap-1.5">
+                                <i data-lucide="save" class="w-4 h-4"></i> บันทึกบทนี้
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function saveChapter(editId) {
+            const id = editId === 'new' ? generateId() : editId;
+            const chars = Array.from(document.querySelectorAll('.ch-char-cb:checked')).map(cb => cb.value);
+            const data = {
+                title: document.getElementById('ch-title').value,
+                content: document.getElementById('ch-content').value,
+                summary: document.getElementById('ch-summary').value,
+                characters: chars
+            };
+            window.saveDocData('chapters', id, data);
+            navigate('chapters');
+        }
+
+        async function runAIProofread() {
+            const content = document.getElementById('ch-content').value.trim();
+            if (!content) { showToast("กรุณาพิมพ์หรือวางต้นฉบับก่อนตรวจคำผิด", true); return; }
+            showAIModal("AI กำลังตรวจคำผิด...", "กำลังสแกนข้อความภาษาไทยและตรวจสอบคำผิด โปรดรอสักครู่", true);
+            try {
+                const prompt = `ช่วยตรวจคำผิด การสะกดคำ และการใช้ภาษาไทยในต้นฉบับนิยายต่อไปนี้ โดยสรุปเป็นข้อๆ ว่าพบคำผิดตรงไหนและควรแก้เป็นคำใด:\n\n${content}`;
+                const sys = "คุณคือบรรณาธิการนิยายภาษาไทยมืออาชีพที่ละเอียดรอบคอบ ตอบอย่างสุภาพ กระชับ และชัดเจน";
+                const result = await window.callGeminiText(prompt, sys);
+                showAIModal("ผลการตรวจคำผิดจาก AI", result, false);
+            } catch (e) {
+                showAIModal("เกิดข้อผิดพลาด", "ไม่สามารถเชื่อมต่อกับ AI ได้ในขณะนี้ กรุณาลองใหม่อีกครั้ง", false);
+            }
+        }
+
+        async function runAIContinue() {
+            const content = document.getElementById('ch-content').value.trim();
+            const summary = document.getElementById('ch-summary').value.trim();
+            if (!content && !summary) { showToast("กรุณาใส่เนื้อหาหรือบทสรุปย่อเพื่อให้ AI ช่วยคิดต่อ", true); return; }
+            showAIModal("AI กำลังระดมไอเดีย...", "กำลังวิเคราะห์เนื้อเรื่องและคิดแนวทางการดำเนินเรื่องต่อ", true);
+            try {
+                const prompt = `ฉันกำลังแต่งนิยายเรื่อง "${window.appState.overview.title || 'ยังไม่ระบุชื่อ'}" แนว "${window.appState.overview.genre || 'ไม่ระบุ'}"\n` +
+                    `นี่คือเนื้อหาล่าสุดหรือบทสรุป:\n${content.slice(-1500)}\n${summary}\n\n` +
+                    `ช่วยแนะนำ 3 แนวทางที่สามารถแต่งต่อไปได้ พร้อมตัวอย่างเหตุการณ์หรือฉากที่ชวนติดตาม`;
+                const sys = "คุณคือนักเขียนนิยายมืออาชีพและที่ปรึกษาด้านพล็อตเรื่อง ช่วยเสนอไอเดียที่สร้างสรรค์และนำไปเขียนต่อได้จริง";
+                const result = await window.callGeminiText(prompt, sys);
+                showAIModal("ไอเดียแต่งนิยายต่อจาก AI", result, false);
+            } catch (e) {
+                showAIModal("เกิดข้อผิดพลาด", "ไม่สามารถเชื่อมต่อกับ AI ได้ในขณะนี้ กรุณาลองใหม่อีกครั้ง", false);
+            }
+        }
+
+        function renderCharactersList(container) {
+            const chars = window.appState.characters;
+            if (chars.length === 0) {
+                container.innerHTML = renderEmptyState('users', 'ยังไม่มีตัวละครในคลัง', 'คลิก "เพิ่มตัวละคร" เพื่อสร้างประวัติตัวละคร หรือให้ AI ช่วยคิดคาแรกเตอร์และสร้างภาพประกอบ');
+                return;
+            }
+            container.innerHTML = `
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 fade-in">
+                    ${chars.map(c => `
+                        <div class="bg-white rounded-2xl border border-warmBorder overflow-hidden flex flex-col hover:border-accent/60 transition-all">
+                            <div class="h-44 bg-stone-100 relative overflow-hidden flex items-center justify-center cursor-pointer" onclick="navigate('characters', '${c.id}')">
+                                ${c.imageUrl 
+                                    ? `<img src="${c.imageUrl}" alt="${escapeHtml(c.name)}" class="w-full h-full object-cover">`
+                                    : `<i data-lucide="user" class="w-12 h-12 text-stone-300"></i>`
+                                }
+                                ${c.role ? `<span class="absolute top-2 left-2 text-xs bg-white/90 backdrop-blur px-2.5 py-0.5 rounded-full font-medium text-stone-700">${escapeHtml(c.role)}</span>` : ''}
+                            </div>
+                            <div class="p-4 flex-1 flex flex-col justify-between">
+                                <div class="cursor-pointer" onclick="navigate('characters', '${c.id}')">
+                                    <h3 class="font-semibold text-ink text-base truncate">${escapeHtml(c.name || 'ไม่มีชื่อ')}</h3>
+                                    <p class="text-xs text-stone-500 line-clamp-2 mt-1">${escapeHtml(c.personality || 'ยังไม่ได้ระบุนิสัย')}</p>
+                                </div>
+                                <div class="flex justify-end gap-1 mt-3 pt-2 border-t border-warmBorder/60">
+                                    <button onclick="navigate('characters', '${c.id}')" class="px-2.5 py-1 text-xs bg-stone-100 hover:bg-stone-200 text-stone-700 rounded-lg">แก้ไข</button>
+                                    <button onclick="confirmDelete('characters', '${c.id}', '${escapeHtml(c.name || 'ตัวละครนี้')}')" class="p-1 text-stone-400 hover:text-red-600 rounded-lg"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+                                </div>
+                            </div>
+                        </div>
+                    `).join('')}
+                </div>
+            `;
+        }
+
+        function renderCharacterForm(container, editId) {
+            const isNew = editId === 'new';
+            const c = isNew ? { name: '', role: '', personality: '', appearance: '', backstory: '', imageUrl: '' } : (window.appState.characters.find(x => x.id === editId) || {});
+
+            container.innerHTML = `
+                <div class="space-y-5 fade-in pb-10">
+                    <button onclick="navigate('characters')" class="text-sm text-stone-500 hover:text-ink flex items-center gap-1">
+                        <i data-lucide="arrow-left" class="w-4 h-4"></i> กลับไปคลังตัวละคร
+                    </button>
+
+                    <div class="bg-emerald-50/70 border border-emerald-200 p-4 rounded-2xl flex flex-col sm:flex-row gap-3 items-stretch sm:items-center">
+                        <input type="text" id="ai-char-keyword" placeholder="พิมพ์คีย์เวิร์ด เช่น นักสืบวัยกลางคน เงียบขรึม ชอบดื่มกาแฟ..." 
+                            class="flex-1 px-3.5 py-2 text-sm bg-white border border-emerald-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-300">
+                        <button type="button" onclick="runAIGenerateCharacter()" class="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-sm font-medium flex items-center justify-center gap-1.5 shrink-0 transition-colors">
+                            <i data-lucide="sparkles" class="w-4 h-4"></i> AI สร้างตัวละคร
+                        </button>
+                    </div>
+
+                    <div class="bg-white p-6 rounded-2xl border border-warmBorder grid grid-cols-1 md:grid-cols-3 gap-6">
+                        <div class="space-y-3">
+                            <label class="block text-sm font-medium text-stone-700">ภาพตัวละคร</label>
+                            <div id="char-image-preview" class="aspect-[3/4] rounded-xl bg-stone-100 border border-warmBorder overflow-hidden flex items-center justify-center">
+                                ${c.imageUrl 
+                                    ? `<img src="${c.imageUrl}" class="w-full h-full object-cover">`
+                                    : `<div class="text-center text-stone-400 p-4"><i data-lucide="image" class="w-10 h-10 mx-auto mb-2 opacity-50"></i><p class="text-xs">ยังไม่มีภาพตัวละคร</p></div>`
+                                }
+                            </div>
+                            <input type="hidden" id="char-image-url" value="${escapeHtml(c.imageUrl || '')}">
+                            <button type="button" onclick="runAIGenerateCharImage()" id="btn-gen-img" class="w-full py-2 bg-stone-800 hover:bg-stone-900 text-white rounded-xl text-xs font-medium flex items-center justify-center gap-1.5 transition-colors">
+                                <i data-lucide="wand-2" class="w-3.5 h-3.5"></i> AI สร้างภาพตัวละคร
+                            </button>
+                            <p class="text-[11px] text-stone-400 text-center">อ้างอิงจากช่อง "รูปลักษณ์" ด้านขวา</p>
+                        </div>
+
+                        <div class="md:col-span-2 space-y-4">
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                <div>
+                                    <label class="block text-sm font-medium text-stone-700 mb-1">ชื่อตัวละคร</label>
+                                    <input type="text" id="char-name" value="${escapeHtml(c.name || '')}" placeholder="ชื่อ-นามสกุล หรือชื่อเล่น" 
+                                        class="w-full px-3.5 py-2 bg-paper border border-warmBorder rounded-xl focus:outline-none focus:ring-2 focus:ring-accent/30">
+                                </div>
+                                <div>
+                                    <label class="block text-sm font-medium text-stone-700 mb-1">บทบาท</label>
+                                    <input type="text" id="char-role" value="${escapeHtml(c.role || '')}" placeholder="เช่น ตัวเอก, ตัวร้าย, เพื่อนสนิท..." 
+                                        class="w-full px-3.5 py-2 bg-paper border border-warmBorder rounded-xl focus:outline-none focus:ring-2 focus:ring-accent/30">
+                                </div>
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-stone-700 mb-1">นิสัยและบุคลิก</label>
+                                <textarea id="char-personality" rows="2" placeholder="จุดเด่น ข้อเสีย นิสัยเฉพาะตัว..." 
+                                    class="w-full px-3.5 py-2 bg-paper border border-warmBorder rounded-xl focus:outline-none focus:ring-2 focus:ring-accent/30">${escapeHtml(c.personality || '')}</textarea>
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-stone-700 mb-1">รูปลักษณ์ (ใช้สำหรับให้ AI สร้างภาพ)</label>
+                                <textarea id="char-appearance" rows="2" placeholder="เช่น ผมสีดำสั้น ดวงตาสีน้ำตาล ใส่แว่น เสื้อโค้ทสีเบจ..." 
+                                    class="w-full px-3.5 py-2 bg-paper border border-warmBorder rounded-xl focus:outline-none focus:ring-2 focus:ring-accent/30">${escapeHtml(c.appearance || '')}</textarea>
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-stone-700 mb-1">ปูมหลัง / ประวัติ</label>
+                                <textarea id="char-backstory" rows="4" placeholder="อดีต แรงจูงใจ หรือความลับของตัวละคร..." 
+                                    class="w-full px-3.5 py-2 bg-paper border border-warmBorder rounded-xl focus:outline-none focus:ring-2 focus:ring-accent/30">${escapeHtml(c.backstory || '')}</textarea>
+                            </div>
+                            <div class="flex justify-end gap-2 pt-3 border-t border-warmBorder">
+                                <button onclick="navigate('characters')" class="px-5 py-2 rounded-xl text-sm text-stone-600 hover:bg-stone-100">ยกเลิก</button>
+                                <button onclick="saveCharacter('${editId}')" class="px-6 py-2 bg-accent hover:bg-stone-600 text-white rounded-xl text-sm font-medium flex items-center gap-1.5">
+                                    <i data-lucide="save" class="w-4 h-4"></i> บันทึกตัวละคร
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function saveCharacter(editId) {
+            const id = editId === 'new' ? generateId() : editId;
+            const data = {
+                name: document.getElementById('char-name').value,
+                role: document.getElementById('char-role').value,
+                personality: document.getElementById('char-personality').value,
+                appearance: document.getElementById('char-appearance').value,
+                backstory: document.getElementById('char-backstory').value,
+                imageUrl: document.getElementById('char-image-url').value
+            };
+            window.saveDocData('characters', id, data);
+            navigate('characters');
+        }
+
+        async function runAIGenerateCharacter() {
+            const keyword = document.getElementById('ai-char-keyword').value.trim();
+            if (!keyword) { showToast("กรุณาใส่คีย์เวิร์ดตัวละครก่อน", true); return; }
+            showAIModal("AI กำลังออกแบบตัวละคร...", "กำลังคิดชื่อ นิสัย รูปลักษณ์ และปูมหลังจากคีย์เวิร์ดของคุณ", true);
+            try {
+                const prompt = `ช่วยสร้างข้อมูลตัวละครนิยายจากคีย์เวิร์ด: "${keyword}"\n` +
+                    `ตอบกลับมาในรูปแบบ JSON เท่านั้น โดยมีคีย์ดังนี้: name, role, personality, appearance, backstory (เป็นภาษาไทยทั้งหมด)`;
+                const res = await window.callGeminiText(prompt, "คุณคือนักออกแบบตัวละครนิยาย ตอบเป็น JSON ล้วนไม่มีเครื่องหมาย markdown");
+                const cleaned = res.replace(/```json|```/g, '').trim();
+                const parsed = JSON.parse(cleaned);
+                if (parsed.name) document.getElementById('char-name').value = parsed.name;
+                if (parsed.role) document.getElementById('char-role').value = parsed.role;
+                if (parsed.personality) document.getElementById('char-personality').value = parsed.personality;
+                if (parsed.appearance) document.getElementById('char-appearance').value = parsed.appearance;
+                if (parsed.backstory) document.getElementById('char-backstory').value = parsed.backstory;
+                closeModal('ai-result-modal');
+                showToast("AI เติมข้อมูลตัวละครให้แล้ว!");
+            } catch (e) {
+                showAIModal("ผลลัพธ์จาก AI", "ไม่สามารถแปลงรูปแบบข้อมูลอัตโนมัติได้ กรุณาลองกดใหม่อีกครั้งครับ", false);
+            }
+        }
+
+        async function runAIGenerateCharImage() {
+            const appearance = document.getElementById('char-appearance').value.trim();
+            const name = document.getElementById('char-name').value.trim();
+            if (!appearance) { showToast("กรุณากรอกรายละเอียดในช่อง 'รูปลักษณ์' ก่อนสร้างภาพ", true); return; }
+
+            const preview = document.getElementById('char-image-preview');
+            const btn = document.getElementById('btn-gen-img');
+            const originalHTML = preview.innerHTML;
+            preview.innerHTML = `<div class="text-center p-4"><div class="loader mb-2"></div><p class="text-xs text-stone-500">กำลังวาดภาพตัวละคร...</p></div>`;
+            btn.disabled = true;
+
+            try {
+                const engPrompt = await window.callGeminiText(`Translate this character appearance into a concise English image generation prompt (portrait style, high quality digital illustration, soft lighting): ${appearance}`);
+                const imgUrl = await window.callGeminiImage(engPrompt);
+                document.getElementById('char-image-url').value = imgUrl;
+                preview.innerHTML = `<img src="${imgUrl}" alt="${escapeHtml(name)}" class="w-full h-full object-cover">`;
+                showToast("สร้างภาพตัวละครสำเร็จ!");
+            } catch (e) {
+                preview.innerHTML = originalHTML;
+                showToast("ไม่สามารถสร้างภาพได้ในขณะนี้", true);
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
+        function renderRelationships(container, headerActions) {
+            const items = window.appState.relationships;
+            const chars = window.appState.characters;
+            const charName = id => chars.find(c => c.id === id)?.name || 'ไม่ระบุตัวละคร';
+
+            container.innerHTML = `
+                <div class="space-y-6 fade-in">
+                    <div class="bg-white p-5 rounded-2xl border border-warmBorder space-y-4">
+                        <h3 class="font-medium text-sm text-stone-700">เพิ่มความสัมพันธ์ใหม่</h3>
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                            <select id="rel-c1" class="px-3 py-2 bg-paper border border-warmBorder rounded-xl text-sm">
+                                <option value="">-- เลือกตัวละครที่ 1 --</option>
+                                ${chars.map(c => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('')}
+                            </select>
+                            <input type="text" id="rel-type" placeholder="ประเภท เช่น เพื่อน, ศัตรู, พี่น้อง..." class="px-3 py-2 bg-paper border border-warmBorder rounded-xl text-sm">
+                            <select id="rel-c2" class="px-3 py-2 bg-paper border border-warmBorder rounded-xl text-sm">
+                                <option value="">-- เลือกตัวละครที่ 2 --</option>
+                                ${chars.map(c => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('')}
+                            </select>
+                        </div>
+                        <input type="text" id="rel-detail" placeholder="รายละเอียดเพิ่มเติมเกี่ยวกับความสัมพันธ์นี้..." class="w-full px-3 py-2 bg-paper border border-warmBorder rounded-xl text-sm">
+                        <div class="flex justify-end">
+                            <button onclick="addRelationship()" class="px-4 py-2 bg-accent hover:bg-stone-600 text-white rounded-xl text-sm font-medium">+ บันทึกความสัมพันธ์</button>
+                        </div>
+                    </div>
+
+                    ${items.length === 0 
+                        ? renderEmptyState('git-fork', 'ยังไม่มีข้อมูลความสัมพันธ์', 'เลือกตัวละคร 2 ตัวด้านบนเพื่อเชื่อมโยงความสัมพันธ์')
+                        : `<div class="space-y-3">
+                            ${items.map(r => `
+                                <div class="bg-white p-4 rounded-2xl border border-warmBorder flex items-start justify-between gap-4">
+                                    <div>
+                                        <div class="flex flex-wrap items-center gap-2 text-sm font-medium text-ink">
+                                            <span class="px-2.5 py-0.5 bg-stone-100 rounded-lg">${escapeHtml(charName(r.char1))}</span>
+                                            <span class="text-xs px-2 py-0.5 bg-accent/10 text-accent rounded-full">${escapeHtml(r.type || 'เกี่ยวข้องกับ')}</span>
+                                            <span class="px-2.5 py-0.5 bg-stone-100 rounded-lg">${escapeHtml(charName(r.char2))}</span>
+                                        </div>
+                                        ${r.detail ? `<p class="text-sm text-stone-600 mt-2">${escapeHtml(r.detail)}</p>` : ''}
+                                    </div>
+                                    <button onclick="confirmDelete('relationships', '${r.id}', 'ความสัมพันธ์นี้')" class="p-1.5 text-stone-400 hover:text-red-600 rounded-lg"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+                                </div>
+                            `).join('')}
+                        </div>`
+                    }
+                </div>
+            `;
+        }
+        function addRelationship() {
+            const c1 = document.getElementById('rel-c1').value;
+            const c2 = document.getElementById('rel-c2').value;
+            const type = document.getElementById('rel-type').value;
+            const detail = document.getElementById('rel-detail').value;
+            if (!c1 || !c2) { showToast("กรุณาเลือกตัวละครทั้ง 2 ตัว", true); return; }
+            window.saveDocData('relationships', generateId(), { char1: c1, char2: c2, type, detail });
+            renderView();
+        }
+
+        function renderTimeline(container) {
+            const items = window.appState.timeline;
+            container.innerHTML = `
+                <div class="space-y-6 fade-in">
+                    <div class="bg-white p-5 rounded-2xl border border-warmBorder space-y-3">
+                        <h3 class="font-medium text-sm text-stone-700">เพิ่มเหตุการณ์ใหม่</h3>
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                            <input type="text" id="tl-time" placeholder="วัน / เวลา / ยุค" class="px-3 py-2 bg-paper border border-warmBorder rounded-xl text-sm">
+                            <input type="text" id="tl-title" placeholder="หัวข้อเหตุการณ์" class="md:col-span-2 px-3 py-2 bg-paper border border-warmBorder rounded-xl text-sm">
+                        </div>
+                        <textarea id="tl-detail" rows="2" placeholder="รายละเอียดเหตุการณ์..." class="w-full px-3 py-2 bg-paper border border-warmBorder rounded-xl text-sm"></textarea>
+                        <div class="flex flex-col sm:flex-row gap-3 justify-between">
+                            <input type="text" id="tl-chapter" placeholder="บทที่เกี่ยวข้อง (ถ้ามี)" class="sm:w-64 px-3 py-2 bg-paper border border-warmBorder rounded-xl text-sm">
+                            <button onclick="addTimeline()" class="px-4 py-2 bg-accent hover:bg-stone-600 text-white rounded-xl text-sm font-medium">+ เพิ่มลงไทม์ไลน์</button>
+                        </div>
+                    </div>
+
+                    ${items.length === 0 
+                        ? renderEmptyState('clock', 'ยังไม่มีเหตุการณ์ในไทม์ไลน์', 'บันทึกเหตุการณ์สำคัญเพื่อเรียงลำดับเรื่องราว')
+                        : `<div class="relative border-l-2 border-warmBorder ml-4 pl-6 space-y-5">
+                            ${items.map(t => `
+                                <div class="relative bg-white p-4 rounded-2xl border border-warmBorder">
+                                    <span class="w-3 h-3 rounded-full bg-accent absolute -left-[31px] top-5 ring-4 ring-paper"></span>
+                                    <div class="flex items-start justify-between gap-2">
+                                        <div>
+                                            <span class="text-xs font-semibold text-accent">${escapeHtml(t.time || 'ไม่ระบุเวลา')}</span>
+                                            <h4 class="font-semibold text-ink">${escapeHtml(t.title || 'ไม่มีหัวข้อ')}</h4>
+                                            <p class="text-sm text-stone-600 mt-1">${escapeHtml(t.detail || '')}</p>
+                                            ${t.chapter ? `<span class="inline-block mt-2 text-xs bg-stone-100 text-stone-600 px-2 py-0.5 rounded">บทที่เกี่ยวข้อง: ${escapeHtml(t.chapter)}</span>` : ''}
+                                        </div>
+                                        <button onclick="confirmDelete('timeline', '${t.id}', '${escapeHtml(t.title || 'เหตุการณ์นี้')}')" class="p-1.5 text-stone-400 hover:text-red-600 rounded-lg"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+                                    </div>
+                                </div>
+                            `).join('')}
+                        </div>`
+                    }
+                </div>
+            `;
+        }
+        function addTimeline() {
+            const title = document.getElementById('tl-title').value.trim();
+            if (!title) { showToast("กรุณาระบุหัวข้อเหตุการณ์", true); return; }
+            window.saveDocData('timeline', generateId(), {
+                time: document.getElementById('tl-time').value,
+                title,
+                detail: document.getElementById('tl-detail').value,
+                chapter: document.getElementById('tl-chapter').value
+            });
+            renderView();
+        }
+
+        function renderLocations(container) {
+            const items = window.appState.locations;
+            container.innerHTML = `
+                <div class="space-y-6 fade-in">
+                    <div class="bg-white p-5 rounded-2xl border border-warmBorder space-y-3">
+                        <h3 class="font-medium text-sm text-stone-700">เพิ่มสถานที่ใหม่</h3>
+                        <input type="text" id="loc-name" placeholder="ชื่อสถานที่" class="w-full px-3 py-2 bg-paper border border-warmBorder rounded-xl text-sm">
+                        <textarea id="loc-desc" rows="2" placeholder="ลักษณะ / บรรยากาศ" class="w-full px-3 py-2 bg-paper border border-warmBorder rounded-xl text-sm"></textarea>
+                        <input type="text" id="loc-imp" placeholder="ความสำคัญในเรื่อง" class="w-full px-3 py-2 bg-paper border border-warmBorder rounded-xl text-sm">
+                        <div class="flex justify-end">
+                            <button onclick="addLocation()" class="px-4 py-2 bg-accent hover:bg-stone-600 text-white rounded-xl text-sm font-medium">+ บันทึกสถานที่</button>
+                        </div>
+                    </div>
+
+                    ${items.length === 0 
+                        ? renderEmptyState('map-pin', 'ยังไม่มีข้อมูลสถานที่', 'เพิ่มสถานที่สำคัญและบรรยากาศต่างๆ ในนิยายของคุณ')
+                        : `<div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            ${items.map(l => `
+                                <div class="bg-white p-5 rounded-2xl border border-warmBorder flex flex-col justify-between">
+                                    <div>
+                                        <div class="flex items-start justify-between gap-2">
+                                            <h4 class="font-semibold text-ink text-base">${escapeHtml(l.name)}</h4>
+                                            <button onclick="confirmDelete('locations', '${l.id}', '${escapeHtml(l.name)}')" class="p-1 text-stone-400 hover:text-red-600 rounded-lg"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+                                        </div>
+                                        <p class="text-sm text-stone-600 mt-2">${escapeHtml(l.description || '')}</p>
+                                    </div>
+                                    ${l.importance ? `<p class="text-xs text-accent mt-3 pt-2 border-t border-warmBorder/60">ความสำคัญ: ${escapeHtml(l.importance)}</p>` : ''}
+                                </div>
+                            `).join('')}
+                        </div>`
+                    }
+                </div>
+            `;
+        }
+        function addLocation() {
+            const name = document.getElementById('loc-name').value.trim();
+            if (!name) { showToast("กรุณาระบุชื่อสถานที่", true); return; }
+            window.saveDocData('locations', generateId(), {
+                name,
+                description: document.getElementById('loc-desc').value,
+                importance: document.getElementById('loc-imp').value
+            });
+            renderView();
+        }
+
+        function renderWorldbuilding(container) {
+            const items = window.appState.worldbuilding;
+            container.innerHTML = `
+                <div class="space-y-6 fade-in">
+                    <div class="bg-white p-5 rounded-2xl border border-warmBorder space-y-3">
+                        <h3 class="font-medium text-sm text-stone-700">เพิ่มกฎ ระบบพลัง ข้อห้าม หรือความเชื่อ</h3>
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                            <input type="text" id="wb-category" placeholder="หมวดหมู่ (เช่น ระบบเวทมนตร์, ข้อห้าม)" class="px-3 py-2 bg-paper border border-warmBorder rounded-xl text-sm">
+                            <input type="text" id="wb-title" placeholder="หัวข้อ" class="md:col-span-2 px-3 py-2 bg-paper border border-warmBorder rounded-xl text-sm">
+                        </div>
+                        <textarea id="wb-detail" rows="3" placeholder="รายละเอียดกฎหรือความเชื่อ..." class="w-full px-3 py-2 bg-paper border border-warmBorder rounded-xl text-sm"></textarea>
+                        <div class="flex justify-end">
+                            <button onclick="addWorldbuilding()" class="px-4 py-2 bg-accent hover:bg-stone-600 text-white rounded-xl text-sm font-medium">+ บันทึกข้อมูล</button>
+                        </div>
+                    </div>
+
+                    ${items.length === 0 
+                        ? renderEmptyState('sparkles', 'ยังไม่มีข้อมูลกฎและความเชื่อ', 'จดบันทึกระบบโลก เวทมนตร์ ศาสนา หรือข้อห้ามในเรื่อง')
+                        : `<div class="space-y-3">
+                            ${items.map(w => `
+                                <div class="bg-white p-5 rounded-2xl border border-warmBorder flex items-start justify-between gap-4">
+                                    <div>
+                                        ${w.category ? `<span class="text-xs px-2 py-0.5 bg-stone-100 text-stone-600 rounded">${escapeHtml(w.category)}</span>` : ''}
+                                        <h4 class="font-semibold text-ink mt-1">${escapeHtml(w.title)}</h4>
+                                        <p class="text-sm text-stone-600 mt-1 whitespace-pre-wrap">${escapeHtml(w.detail || '')}</p>
+                                    </div>
+                                    <button onclick="confirmDelete('worldbuilding', '${w.id}', '${escapeHtml(w.title)}')" class="p-1.5 text-stone-400 hover:text-red-600 rounded-lg"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+                                </div>
+                            `).join('')}
+                        </div>`
+                    }
+                </div>
+            `;
+        }
+        function addWorldbuilding() {
+            const title = document.getElementById('wb-title').value.trim();
+            if (!title) { showToast("กรุณาระบุหัวข้อ", true); return; }
+            window.saveDocData('worldbuilding', generateId(), {
+                category: document.getElementById('wb-category').value,
+                title,
+                detail: document.getElementById('wb-detail').value
+            });
+            renderView();
+        }
+
+        function renderPlotThreads(container) {
+            const items = window.appState.plotThreads;
+            const statusColor = {
+                'ยังไม่คลี่คลาย': 'bg-amber-100 text-amber-800',
+                'กำลังดำเนินเรื่อง': 'bg-blue-100 text-blue-800',
+                'คลี่คลายแล้ว': 'bg-emerald-100 text-emerald-800'
+            };
+
+            container.innerHTML = `
+                <div class="space-y-6 fade-in">
+                    <div class="bg-white p-5 rounded-2xl border border-warmBorder space-y-3">
+                        <h3 class="font-medium text-sm text-stone-700">เพิ่มปมเรื่อง / ปริศนาที่ต้องติดตาม</h3>
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                            <input type="text" id="pt-title" placeholder="ชื่อปมเรื่อง" class="md:col-span-2 px-3 py-2 bg-paper border border-warmBorder rounded-xl text-sm">
+                            <select id="pt-status" class="px-3 py-2 bg-paper border border-warmBorder rounded-xl text-sm">
+                                <option value="ยังไม่คลี่คลาย">ยังไม่คลี่คลาย</option>
+                                <option value="กำลังดำเนินเรื่อง">กำลังดำเนินเรื่อง</option>
+                                <option value="คลี่คลายแล้ว">คลี่คลายแล้ว</option>
+                            </select>
+                        </div>
+                        <textarea id="pt-detail" rows="2" placeholder="รายละเอียดของปม..." class="w-full px-3 py-2 bg-paper border border-warmBorder rounded-xl text-sm"></textarea>
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            <input type="text" id="pt-start" placeholder="เริ่มในบทไหน" class="px-3 py-2 bg-paper border border-warmBorder rounded-xl text-sm">
+                            <input type="text" id="pt-chars" placeholder="ตัวละครที่เกี่ยวข้อง" class="px-3 py-2 bg-paper border border-warmBorder rounded-xl text-sm">
+                            <input type="text" id="pt-resolve" placeholder="คลี่คลายในบทใด (ถ้ามี)" class="px-3 py-2 bg-paper border border-warmBorder rounded-xl text-sm">
+                        </div>
+                        <div class="flex justify-end">
+                            <button onclick="addPlotThread()" class="px-4 py-2 bg-accent hover:bg-stone-600 text-white rounded-xl text-sm font-medium">+ บันทึกปมเรื่อง</button>
+                        </div>
+                    </div>
+
+                    ${items.length === 0 
+                        ? renderEmptyState('bookmark', 'ยังไม่มีปมที่ต้องติดตาม', 'จดปริศนาหรือปมสำคัญไว้ เพื่อไม่ให้ลืมคลี่คลายในตอนท้าย')
+                        : `<div class="space-y-3">
+                            ${items.map(p => `
+                                <div class="bg-white p-5 rounded-2xl border border-warmBorder">
+                                    <div class="flex items-start justify-between gap-3">
+                                        <div class="flex-1">
+                                            <div class="flex flex-wrap items-center gap-2">
+                                                <h4 class="font-semibold text-ink">${escapeHtml(p.title)}</h4>
+                                                <span class="text-xs px-2 py-0.5 rounded-full font-medium ${statusColor[p.status] || 'bg-stone-100'}">${escapeHtml(p.status)}</span>
+                                            </div>
+                                            <p class="text-sm text-stone-600 mt-1.5">${escapeHtml(p.detail || '')}</p>
+                                            <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-stone-500 mt-3 pt-2 border-t border-warmBorder/60">
+                                                <span><strong>เริ่ม:</strong> ${escapeHtml(p.startChapter || '-')}</span>
+                                                <span><strong>ตัวละคร:</strong> ${escapeHtml(p.characters || '-')}</span>
+                                                <span><strong>คลี่คลาย:</strong> ${escapeHtml(p.resolveChapter || '-')}</span>
+                                            </div>
+                                        </div>
+                                        <div class="flex flex-col gap-1 shrink-0">
+                                            <button onclick="togglePlotStatus('${p.id}')" title="เปลี่ยนสถานะ" class="p-1.5 text-stone-500 hover:bg-stone-100 rounded-lg"><i data-lucide="refresh-cw" class="w-4 h-4"></i></button>
+                                            <button onclick="confirmDelete('plotThreads', '${p.id}', '${escapeHtml(p.title)}')" class="p-1.5 text-stone-400 hover:text-red-600 rounded-lg"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+                                        </div>
+                                    </div>
+                                </div>
+                            `).join('')}
+                        </div>`
+                    }
+                </div>
+            `;
+        }
+        function addPlotThread() {
+            const title = document.getElementById('pt-title').value.trim();
+            if (!title) { showToast("กรุณาระบุชื่อปมเรื่อง", true); return; }
+            window.saveDocData('plotThreads', generateId(), {
+                title,
+                status: document.getElementById('pt-status').value,
+                detail: document.getElementById('pt-detail').value,
+                startChapter: document.getElementById('pt-start').value,
+                characters: document.getElementById('pt-chars').value,
+                resolveChapter: document.getElementById('pt-resolve').value
+            });
+            renderView();
+        }
+        function togglePlotStatus(id) {
+            const item = window.appState.plotThreads.find(x => x.id === id);
+            if (!item) return;
+            const order = ['ยังไม่คลี่คลาย', 'กำลังดำเนินเรื่อง', 'คลี่คลายแล้ว'];
+            const nextStatus = order[(order.indexOf(item.status) + 1) % order.length];
+            window.saveDocData('plotThreads', id, { ...item, status: nextStatus });
+            renderView();
+        }
+
+        document.getElementById('global-search-input').addEventListener('keydown', function(e) {
+            if (e.key === 'Enter') {
+                const q = this.value.trim().toLowerCase();
+                if (!q) return;
+                performGlobalSearch(q);
+            }
+        });
+
+        function performGlobalSearch(q) {
+            const results = [];
+            window.appState.chapters.forEach(c => {
+                if ((c.title + c.content + c.summary).toLowerCase().includes(q)) {
+                    results.push({ type: 'บันทึกรายบท', title: c.title || 'ไม่มีชื่อบท', view: 'chapters', id: c.id });
+                }
+            });
+            const ovTags = (window.appState.overview.tags || []).join(' ');
+            if ((window.appState.overview.title + window.appState.overview.genre + ovTags + window.appState.overview.tagline).toLowerCase().includes(q)) {
+                results.push({ type: 'ภาพรวมเรื่อง', title: window.appState.overview.title || 'ยังไม่ได้ตั้งชื่อเรื่อง', view: 'overview', id: null });
+            }
+            window.appState.characters.forEach(c => {
+                if ((c.name + c.role + c.personality + c.appearance + c.backstory).toLowerCase().includes(q)) {
+                    results.push({ type: 'ตัวละคร', title: c.name || 'ไม่มีชื่อ', view: 'characters', id: c.id });
+                }
+            });
+            window.appState.locations.forEach(l => {
+                if ((l.name + l.description + l.importance).toLowerCase().includes(q)) {
+                    results.push({ type: 'สถานที่', title: l.name, view: 'locations', id: null });
+                }
+            });
+            window.appState.plotThreads.forEach(p => {
+                if ((p.title + p.detail + p.characters).toLowerCase().includes(q)) {
+                    results.push({ type: 'ปมที่ต้องติดตาม', title: p.title, view: 'plotThreads', id: null });
+                }
+            });
+            window.appState.timeline.forEach(t => {
+                if ((t.title + t.detail + t.time).toLowerCase().includes(q)) {
+                    results.push({ type: 'ไทม์ไลน์', title: t.title, view: 'timeline', id: null });
+                }
+            });
+            window.appState.worldbuilding.forEach(w => {
+                if ((w.title + w.detail + w.category).toLowerCase().includes(q)) {
+                    results.push({ type: 'กฎและความเชื่อ', title: w.title, view: 'worldbuilding', id: null });
+                }
+            });
+
+            document.getElementById('search-query-display').textContent = q;
+            const resBox = document.getElementById('search-results-container');
+            if (results.length === 0) {
+                resBox.innerHTML = `<p class="text-center text-stone-500 py-8 text-sm">ไม่พบข้อมูลที่ตรงกับคำค้นหา</p>`;
+            } else {
+                resBox.innerHTML = results.map(r => `
+                    <div onclick="closeModal('search-modal'); navigate('${r.view}', ${r.id ? `'${r.id}'` : 'null'})" 
+                        class="p-3 rounded-xl border border-warmBorder hover:border-accent cursor-pointer transition-colors flex items-center justify-between">
+                        <div>
+                            <span class="text-xs px-2 py-0.5 rounded bg-stone-100 text-stone-600">${r.type}</span>
+                            <p class="font-medium text-ink mt-1 text-sm">${escapeHtml(r.title)}</p>
+                        </div>
+                        <i data-lucide="chevron-right" class="w-4 h-4 text-stone-400"></i>
+                    </div>
+                `).join('');
+            }
+            lucide.createIcons();
+            openModal('search-modal');
+        }
+
+        function renderEmptyState(icon, title, desc) {
+            return `
+                <div class="text-center py-16 px-4 bg-white rounded-2xl border border-dashed border-warmBorder">
+                    <div class="w-12 h-12 rounded-2xl bg-stone-100 text-stone-400 flex items-center justify-center mx-auto mb-3">
+                        <i data-lucide="${icon}" class="w-6 h-6"></i>
+                    </div>
+                    <h3 class="font-medium text-ink text-base">${title}</h3>
+                    <p class="text-sm text-stone-500 mt-1 max-w-sm mx-auto">${desc}</p>
+                </div>
+            `;
+        }
+
+        function escapeHtml(text) {
+            if (!text) return '';
+            return String(text).replace(/[&<>"']/g, m => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+            }[m]));
+        }
+
+        renderView();
+    </script>
+</body>
+</html>
