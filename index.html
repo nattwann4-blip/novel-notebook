@@ -418,6 +418,82 @@
       <!-- 5. ไทม์ไลน์ -->
       <section id="page-timeline" class="page-view hidden space-y-5">
         <div class="flex flex-wrap items-center justify-between gap-3">
+          <input id="timelineSearch" type="text" oninput="renderTimeline()" placeholder="ค้นหาเหตุการณ์ เวลา หรือตัวละคร..." class="w-full sm:w-80 px-3.5 py-2 rounded-xl t-surface border text-sm focus:outline-none" />
+          <button onclick="openTimelineModal()" class="px-4 py-2.5 rounded-xl t-accent text-sm font-medium shadow-sm transition">+ เพิ่มเหตุการณ์</button>
+        </div>
+        <div id="timelineList" class="space-y-3"></div>
+      </section>
+
+      <!-- 6. สถานที่ -->
+      <section id="page-locations" class="page-view hidden space-y-5">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <input id="locationSearch" type="text" oninput="renderLocations()" placeholder="ค้นหาสถานที่ ประเภท หรือบรรยากาศ..." class="w-full sm:w-80 px-3.5 py-2 rounded-xl t-surface border text-sm focus:outline-none" />
+          <button onclick="openLocationModal()" class="px-4 py-2.5 rounded-xl t-accent text-sm font-medium shadow-sm transition">+ เพิ่มสถานที่</button>
+        </div>
+        <div id="locationGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+      </section>
+
+      <!-- 7. กฎและความเชื่อ -->
+      <section id="page-rules" class="page-view hidden space-y-5">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <input id="rulesSearch" type="text" oninput="renderRules()" placeholder="ค้นหากฎ กติกา พันธะ หรือระบบพลัง..." class="w-full sm:w-80 px-3.5 py-2 rounded-xl t-surface border text-sm focus:outline-none" />
+          <button onclick="openRuleModal()" class="px-4 py-2.5 rounded-xl t-accent text-sm font-medium shadow-sm transition">+ เพิ่มกฎ/ความเชื่อ</button>
+        </div>
+        <div id="rulesList" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+      </section>
+
+      <!-- 8. ปมที่ต้องติดตาม -->
+      <section id="page-plots" class="page-view hidden space-y-5">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex flex-wrap items-center gap-2">
+            <select id="plotStatusFilter" onchange="renderPlots()" class="px-3.5 py-2 rounded-xl t-surface border text-sm focus:outline-none">
+              <option value="all">ทุกสถานะ</option>
+              <option value="กำลังดำเนินอยู่">กำลังดำเนินอยู่</option>
+              <option value="รอการคลี่คลาย">รอการคลี่คลาย</option>
+              <option value="คลี่คลายแล้ว">คลี่คลายแล้ว</option>
+            </select>
+            <input id="plotSearch" type="text" oninput="renderPlots()" placeholder="ค้นหาปม บท หรือตัวละคร..." class="w-56 sm:w-72 px-3.5 py-2 rounded-xl t-surface border text-sm focus:outline-none" />
+          </div>
+          <button onclick="openPlotModal()" class="px-4 py-2.5 rounded-xl t-accent text-sm font-medium shadow-sm transition">+ เพิ่มปมใหม่</button>
+        </div>
+        <div id="plotsList" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+      </section>
+
+      <!-- ตั้งค่า AI & สำรองข้อมูล -->
+      <section id="page-settings" class="page-view hidden space-y-5">
+        <div class="t-surface border rounded-2xl p-6 space-y-4">
+          <h3 class="text-base font-bold">ตั้งค่า Gemini API Key</h3>
+          <p class="text-xs t-muted">ใส่คีย์เพื่อใช้ AI ช่วยแต่งต่อ/สร้างตัวละครแบบเต็มรูปแบบ (ถ้าไม่ใส่จะใช้โหมดสำรองออฟไลน์)</p>
+          <div class="flex flex-col sm:flex-row gap-2">
+            <input id="apiKeyInput" type="password" oninput="saveApiKey()" placeholder="วาง Gemini API Key ที่นี่..." class="flex-1 px-3.5 py-2.5 rounded-xl t-bg border text-sm focus:outline-none" />
+            <button onclick="toggleApiKeyVisibility()" class="px-4 py-2.5 rounded-xl t-surface-2 border text-xs font-medium">แสดง/ซ่อน</button>
+          </div>
+        </div>
+        <div class="t-surface border rounded-2xl p-6 space-y-4">
+          <h3 class="text-base font-bold">สำรองและกู้คืนข้อมูล (JSON)</h3>
+          <div class="flex flex-wrap gap-3">
+            <button onclick="exportJSON()" class="px-4 py-2.5 rounded-xl t-accent text-sm font-medium">ส่งออกไฟล์สำรอง (.json)</button>
+            <label class="px-4 py-2.5 rounded-xl t-surface-2 border text-sm font-medium cursor-pointer">
+              นำเข้าไฟล์สำรอง (.json)
+              <input type="file" accept=".json,application/json" onchange="importJSON(event)" class="hidden" />
+            </label>
+            <button onclick="resetAllData()" class="px-4 py-2.5 rounded-xl t-danger border text-sm font-medium">ล้างข้อมูลทั้งหมดเป็นค่าว่าง</button>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- โมดอลกลาง (Reusable Modal) -->
+  <div id="modalBackdrop" class="fixed inset-0 z-50 bg-black/50 hidden items-center justify-center p-4">
+    <div id="modalBox" class="t-surface border rounded-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between border-b pb-3" style="border-color: var(--border);">
+        <h3 id="modalTitle" class="text-base font-bold"></h3>
+        <button onclick="closeModal()" class="p-1.5 rounded-lg t-muted hover:opacity-80">✕</button>
+      </div>
+      <div id="modalBody" class="space-y-3"></div>
+    </div>
+  </div>
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
     import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
