@@ -170,15 +170,22 @@
         </div>
         <button onclick="toggleSidebar(false)" class="lg:hidden p-1.5 rounded-lg t-muted" aria-label="ปิดเมนู">✕</button>
       </div>
-      <div class="mt-3 flex items-center justify-between text-xs t-muted">
+      <!-- ตัวสลับและจัดการคลังหลายเรื่อง -->
+      <div class="mt-3 space-y-1.5">
+        <div class="flex items-center gap-1.5">
+          <select id="novelSelector" onchange="switchNovel(this.value)" class="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl t-bg border text-xs focus:outline-none"></select>
+          <button type="button" onclick="createNewNovel()" title="สร้างเรื่องใหม่" class="px-2.5 py-1.5 rounded-xl t-accent text-xs font-semibold shrink-0">+</button>
+          <button type="button" onclick="deleteCurrentNovel()" title="ลบเรื่องที่เลือก" class="px-2 py-1.5 rounded-xl t-danger border text-xs shrink-0">🗑</button>
+        </div>
+      </div>
+      <div class="mt-2.5 flex items-center justify-between text-xs t-muted">
         <span id="saveStatus" class="flex items-center gap-1.5">
           <span class="w-2 h-2 rounded-full" style="background: var(--sage);"></span>
-          บันทึกอัตโนมัติพร้อม
+          อยู่ในหน่วยความจำ (ไม่ลงเครื่อง)
         </span>
         <span id="sidebarWordCount">0 คำ</span>
       </div>
     </div>
-
     <nav class="flex-1 overflow-y-auto p-3 space-y-1" id="navList">
       <button data-page="overview" onclick="navigate('overview')" class="nav-btn w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium transition">
         <span class="flex items-center gap-2.5"><span>📖</span> ภาพรวมเรื่อง</span>
@@ -611,10 +618,36 @@
       };
     }
 
-    let state = loadState();
+    function createLibraryStore(initialNovel = null) {
+      const novel = initialNovel ? { ...createEmptyState(), ...initialNovel } : createEmptyState();
+      const id = novel.id || uid();
+      return {
+        activeNovelId: id,
+        novels: { [id]: { ...novel, id } },
+      };
+    }
+
+    function normalizeToLibrary(raw) {
+      if (!raw || typeof raw !== 'object') return createLibraryStore();
+      if (raw.novels && typeof raw.novels === 'object') {
+        const ids = Object.keys(raw.novels);
+        if (!ids.length) return createLibraryStore();
+        const normalizedNovels = {};
+        ids.forEach(k => {
+          const n = raw.novels[k] || {};
+          normalizedNovels[k] = { ...createEmptyState(), ...n, id: k };
+        });
+        const activeId = normalizedNovels[raw.activeNovelId] ? raw.activeNovelId : ids[0];
+        return { activeNovelId: activeId, novels: normalizedNovels };
+      }
+      return createLibraryStore(raw);
+    }
+
+    let library = loadState();
+    let state = library.novels[library.activeNovelId];
     let activeTheme = loadTheme();
     let currentPage = 'overview';
-    let currentChapterId = null;
+    let currentChapterId = state.chapters[0]?.id || null;
 
     function loadTheme() {
       try {
@@ -623,6 +656,65 @@
       } catch (_) {
         return 'parchment';
       }
+    }
+
+    function syncActiveNovelToLibrary() {
+      if (!library.activeNovelId) library.activeNovelId = uid();
+      state.id = library.activeNovelId;
+      library.novels[library.activeNovelId] = state;
+    }
+
+    function renderNovelSelector() {
+      const sel = document.getElementById('novelSelector');
+      if (!sel) return;
+      const entries = Object.values(library.novels);
+      sel.innerHTML = entries.map((n, idx) => {
+        const label = (n.overview?.title || '').trim() || `เรื่องที่ ${idx + 1} (ยังไม่ตั้งชื่อ)`;
+        return `<option value="${escapeAttr(n.id)}" ${n.id === library.activeNovelId ? 'selected' : ''}>${escapeHtml(label)}</option>`;
+      }).join('');
+    }
+
+    function createNewNovel() {
+      syncActiveNovelToLibrary();
+      const newId = uid();
+      const fresh = { ...createEmptyState(), id: newId };
+      library.novels[newId] = fresh;
+      library.activeNovelId = newId;
+      state = fresh;
+      currentChapterId = null;
+      renderNovelSelector();
+      renderCurrentPage();
+      saveState();
+      showToast('สร้างเรื่องใหม่แล้ว');
+    }
+
+    function switchNovel(novelId) {
+      if (!library.novels[novelId]) return;
+      syncActiveNovelToLibrary();
+      library.activeNovelId = novelId;
+      state = library.novels[novelId];
+      currentChapterId = state.chapters[0]?.id || null;
+      renderNovelSelector();
+      renderCurrentPage();
+      updateStatsAndBadges();
+      showToast(`สลับไปยัง "${state.overview.title || 'เรื่องที่เลือก'}" แล้ว`);
+    }
+
+    function deleteCurrentNovel() {
+      const ids = Object.keys(library.novels);
+      if (ids.length <= 1) {
+        resetAllData();
+        return;
+      }
+      delete library.novels[library.activeNovelId];
+      const nextId = Object.keys(library.novels)[0];
+      library.activeNovelId = nextId;
+      state = library.novels[nextId];
+      currentChapterId = state.chapters[0]?.id || null;
+      renderNovelSelector();
+      renderCurrentPage();
+      saveState();
+      showToast('ลบเรื่องออกจากคลังแล้ว');
     }
 
     function applyTheme(themeId, notifyUser = false) {
@@ -639,11 +731,12 @@
 
     function toggleThemeMenu() {
       const menu = document.getElementById('themeMenu');
-      menu.classList.toggle('hidden');
+      if (menu) menu.classList.toggle('hidden');
     }
 
     function selectTheme(id) {
-      document.getElementById('themeMenu').classList.add('hidden');
+      const menu = document.getElementById('themeMenu');
+      if (menu) menu.classList.add('hidden');
       applyTheme(id, true);
     }
 
@@ -683,10 +776,12 @@
 
     function loadState() {
       // ไม่โหลดข้อมูลจากเครื่อง (localStorage) — ใช้ข้อมูลบนคลาวด์/หน่วยความจำระหว่างใช้งานเท่านั้น
-      return createEmptyState();
+      return createLibraryStore();
     }
 
     function saveState() {
+      syncActiveNovelToLibrary();
+      renderNovelSelector();
       updateStatsAndBadges();
       const el = document.getElementById('saveStatus');
       if (el) {
@@ -696,26 +791,32 @@
       }
       clearTimeout(window._cloudSaveTimer);
       window._cloudSaveTimer = setTimeout(() => {
-        window.cloudNotebook?.save?.(state);
+        window.cloudNotebook?.save?.(library);
       }, 500);
     }
 
     function saveNow() {
       saveState();
       if (window.cloudNotebook?.enabled) {
-        window.cloudNotebook.save(state);
+        window.cloudNotebook.save(library);
         showToast('บันทึกข้อมูลขึ้นคลาวด์เรียบร้อยแล้ว');
       } else {
         showToast('ไม่ได้บันทึกลงเครื่องครับ (ต้องเปิดระบบคลาวด์เพื่อบันทึกข้ามรอบ)');
       }
     }
 
-    window.getCurrentState = () => state;
+    window.getCurrentState = () => {
+      syncActiveNovelToLibrary();
+      return library;
+    };
     window.applyCloudState = (incoming, silent = false) => {
       if (!incoming || typeof incoming !== 'object') return;
-      const serialized = JSON.stringify(incoming);
-      if (serialized === JSON.stringify(state)) return;
-      state = { ...createEmptyState(), ...incoming };
+      const normalized = normalizeToLibrary(incoming);
+      if (JSON.stringify(normalized) === JSON.stringify(library)) return;
+      library = normalized;
+      state = library.novels[library.activeNovelId];
+      currentChapterId = state.chapters[0]?.id || null;
+      renderNovelSelector();
       renderCurrentPage();
       updateStatsAndBadges();
       if (!silent) showToast('โหลดข้อมูลจากคลาวด์แล้ว');
@@ -1430,11 +1531,41 @@
     function deleteItem(col, id, rerender) { state[col] = state[col].filter(x => x.id !== id); saveState(); rerender(); showToast('ลบรายการแล้ว'); }
 
     function exportJSON() {
-      const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+      syncActiveNovelToLibrary();
+      const blob = new Blob([JSON.stringify(library, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
-      a.href = url; a.download = `${(state.overview.title || 'novel-notebook').replace(/[^\u0E00-\u0E7Fa-zA-Z0-9_-]+/g, '_')}-backup.json`;
-      a.click(); URL.revokeObjectURL(url); showToast('ส่งออกไฟล์สำรอง JSON แล้ว');
+      a.href = url; a.download = `${(state.overview.title || 'novel-library').replace(/[^\u0E00-\u0E7Fa-zA-Z0-9_-]+/g, '_')}-backup.json`;
+      a.click(); URL.revokeObjectURL(url); showToast('ส่งออกไฟล์สำรอง JSON (ทุกเรื่องในคลัง) แล้ว');
+    }
+
+    function importJSON(event) {
+      const file = event.target.files?.[0];
+      if (!file) return;
+      const r = new FileReader();
+      r.onload = () => {
+        try {
+          const parsed = JSON.parse(r.result);
+          library = normalizeToLibrary(parsed);
+          state = library.novels[library.activeNovelId];
+          currentChapterId = state.chapters[0]?.id || null;
+          renderNovelSelector();
+          saveState();
+          renderCurrentPage();
+          showToast('นำเข้าข้อมูลสำเร็จ');
+        }
+        catch (_) { showToast('ไฟล์ JSON ไม่ถูกต้อง'); }
+      };
+      r.readAsText(file); event.target.value = '';
+    }
+
+    function resetAllData() {
+      state = { ...createEmptyState(), id: library.activeNovelId };
+      library.novels[library.activeNovelId] = state;
+      currentChapterId = null;
+      saveState();
+      renderCurrentPage();
+      showToast('ล้างข้อมูลเรื่องปัจจุบันเป็นค่าว่างแล้ว');
     }
 
     function importJSON(event) {
@@ -1498,6 +1629,7 @@
     }
 
     applyTheme(activeTheme);
+    renderNovelSelector();
     updateApiKeyIndicator();
     navigate('overview');
   </script>
