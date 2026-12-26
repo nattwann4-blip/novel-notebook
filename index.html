@@ -248,11 +248,9 @@
           <span class="t-muted text-xs absolute left-3 top-1/2 -translate-y-1/2">⌕</span>
         </div>
 
-        <button onclick="exportJSON()" class="px-3 py-2 text-xs font-medium rounded-xl t-surface-2 border whitespace-nowrap transition">ส่งออก</button>
-        <label class="px-3 py-2 text-xs font-medium rounded-xl t-surface-2 border whitespace-nowrap transition cursor-pointer">
-          นำเข้า
-          <input type="file" accept=".json,application/json" onchange="importJSON(event)" class="hidden" />
-        </label>
+        <button onclick="saveNow()" class="px-3 py-2 text-xs font-medium rounded-xl t-accent whitespace-nowrap transition shadow-sm">
+          💾 บันทึกบนคลาวด์
+        </button>
       </div>
     </header>
 
@@ -298,13 +296,31 @@
           </div>
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <label class="block text-xs font-medium t-muted mb-1">แนวเรื่อง / หมวดหมู่ / แท็ก</label>
-              <input id="overviewGenre" type="text" oninput="updateOverview()" placeholder="เช่น แฟนตาซี, สืบสวน, โรแมนติก..." class="w-full px-3.5 py-2.5 rounded-xl t-bg border text-sm focus:outline-none" />
+              <label class="block text-xs font-medium t-muted mb-1">หมวดหมู่</label>
+              <select id="overviewGenre" onchange="updateOverview()" class="w-full px-3.5 py-2.5 rounded-xl t-bg border text-sm focus:outline-none">
+                <option value="">— เลือกหมวดหมู่ —</option>
+                <option value="แฟนตาซี">แฟนตาซี</option>
+                <option value="โรแมนติก">โรแมนติก</option>
+                <option value="ดราม่า">ดราม่า</option>
+                <option value="สืบสวน/ลึกลับ">สืบสวน/ลึกลับ</option>
+                <option value="สยองขวัญ">สยองขวัญ</option>
+                <option value="แอ็กชัน/ผจญภัย">แอ็กชัน/ผจญภัย</option>
+                <option value="ไซไฟ">ไซไฟ</option>
+                <option value="ย้อนยุค/พีเรียด">ย้อนยุค/พีเรียด</option>
+                <option value="ชีวิตประจำวัน">ชีวิตประจำวัน</option>
+                <option value="วาย/ยูริ">วาย/ยูริ</option>
+                <option value="อื่นๆ">อื่นๆ</option>
+              </select>
             </div>
             <div>
               <label class="block text-xs font-medium t-muted mb-1">ผู้เขียน / นามปากกา</label>
               <input id="overviewAuthor" type="text" oninput="updateOverview()" placeholder="กรอกนามปากกา..." class="w-full px-3.5 py-2.5 rounded-xl t-bg border text-sm focus:outline-none" />
             </div>
+          </div>
+          <div>
+            <label class="block text-xs font-medium t-muted mb-1">แท็ก</label>
+            <input id="overviewTags" type="text" oninput="updateOverview(); renderOverviewTagChips();" placeholder="คลิกเลือกแท็กด้านล่าง หรือพิมพ์เพิ่มเอง (คั่นด้วยจุลภาค)" class="w-full px-3.5 py-2.5 rounded-xl t-bg border text-sm focus:outline-none" />
+            <div id="overviewTagChips" class="flex flex-wrap gap-1.5 mt-2"></div>
           </div>
           <div>
             <label class="block text-xs font-medium t-muted mb-1">คำโปรย (Tagline / Synopsis)</label>
@@ -352,6 +368,7 @@
                   <div class="flex flex-wrap items-center gap-2">
                     <button onclick="runThaiSpellCheck()" class="px-3 py-1.5 rounded-xl t-surface-2 border text-xs font-medium transition">🔍 ตรวจคำผิด</button>
                     <button onclick="openAiContinueModal()" class="px-3 py-1.5 rounded-xl t-accent-soft border text-xs font-medium transition">✨ AI ช่วยแต่งต่อ / แนะนำทิศทาง</button>
+                    <button onclick="exportChapterToGoogleDocs()" class="px-3 py-1.5 rounded-xl t-surface-2 border text-xs font-medium transition">📄 ส่งไป Google Docs</button>
                   </div>
                 </div>
                 <textarea id="chapContent" rows="14" oninput="saveCurrentChapter()" placeholder="วางหรือพิมพ์ต้นฉบับนิยายในบทนี้..." class="manuscript-editor w-full px-4 py-3 rounded-xl t-bg border text-base focus:outline-none"></textarea>
@@ -401,90 +418,102 @@
       <!-- 5. ไทม์ไลน์ -->
       <section id="page-timeline" class="page-view hidden space-y-5">
         <div class="flex flex-wrap items-center justify-between gap-3">
-          <input id="timelineSearch" type="text" oninput="renderTimeline()" placeholder="ค้นหาเหตุการณ์ เวลา หรือตัวละคร..." class="w-full sm:w-80 px-3.5 py-2 rounded-xl t-surface border text-sm focus:outline-none" />
-          <button onclick="openTimelineModal()" class="px-4 py-2.5 rounded-xl t-accent text-sm font-medium shadow-sm transition">+ เพิ่มเหตุการณ์</button>
-        </div>
-        <div id="timelineList" class="space-y-3"></div>
-      </section>
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { getFirestore, doc, getDoc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
-      <!-- 6. สถานที่ -->
-      <section id="page-locations" class="page-view hidden space-y-5">
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <input id="locationSearch" type="text" oninput="renderLocations()" placeholder="ค้นหาสถานที่ ประเภท หรือบรรยากาศ..." class="w-full sm:w-80 px-3.5 py-2 rounded-xl t-surface border text-sm focus:outline-none" />
-          <button onclick="openLocationModal()" class="px-4 py-2.5 rounded-xl t-accent text-sm font-medium shadow-sm transition">+ เพิ่มสถานที่</button>
-        </div>
-        <div id="locationGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
-      </section>
+    const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+    const firebaseConfigRaw = typeof __firebase_config !== 'undefined' ? __firebase_config : '';
+    const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : '';
 
-      <!-- 7. กฎและความเชื่อ -->
-      <section id="page-rules" class="page-view hidden space-y-5">
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <input id="rulesSearch" type="text" oninput="renderRules()" placeholder="ค้นหากฎ กติกา พันธะ หรือระบบพลัง..." class="w-full sm:w-80 px-3.5 py-2 rounded-xl t-surface border text-sm focus:outline-none" />
-          <button onclick="openRuleModal()" class="px-4 py-2.5 rounded-xl t-accent text-sm font-medium shadow-sm transition">+ เพิ่มกฎ/ความเชื่อ</button>
-        </div>
-        <div id="rulesList" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
-      </section>
+    // เชื่อมต่อระบบเก็บข้อมูลบนคลาวด์อัตโนมัติเมื่อมีคอนฟิกในสภาพแวดล้อม
+    window.cloudNotebook = {
+      enabled: false,
+      userId: '',
+      async init() {
+        if (!firebaseConfigRaw) {
+          window.updateCloudStatus('โหมดออนไลน์ชั่วคราว (ไม่ลงเครื่อง)');
+          return;
+        }
+        try {
+          const firebaseConfig = JSON.parse(firebaseConfigRaw);
+          const app = initializeApp(firebaseConfig);
+          const auth = getAuth(app);
+          const db = getFirestore(app);
 
-      <!-- 8. ปมที่ต้องติดตาม -->
-      <section id="page-plots" class="page-view hidden space-y-5">
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <div class="flex flex-wrap items-center gap-2">
-            <select id="plotStatusFilter" onchange="renderPlots()" class="px-3.5 py-2 rounded-xl t-surface border text-sm focus:outline-none">
-              <option value="all">ทุกสถานะ</option>
-              <option value="กำลังดำเนินอยู่">กำลังดำเนินอยู่</option>
-              <option value="รอการคลี่คลาย">รอการคลี่คลาย</option>
-              <option value="คลี่คลายแล้ว">คลี่คลายแล้ว</option>
-            </select>
-            <input id="plotSearch" type="text" oninput="renderPlots()" placeholder="ค้นหาปม บท หรือตัวละคร..." class="w-56 sm:w-72 px-3.5 py-2 rounded-xl t-surface border text-sm focus:outline-none" />
-          </div>
-          <button onclick="openPlotModal()" class="px-4 py-2.5 rounded-xl t-accent text-sm font-medium shadow-sm transition">+ เพิ่มปมใหม่</button>
-        </div>
-        <div id="plotsList" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
-      </section>
+          if (initialAuthToken) {
+            await signInWithCustomToken(auth, initialAuthToken);
+          } else {
+            await signInAnonymously(auth);
+          }
 
-      <!-- ตั้งค่า AI & สำรองข้อมูล -->
-      <section id="page-settings" class="page-view hidden space-y-5">
-        <div class="t-surface border rounded-2xl p-6 space-y-4">
-          <h3 class="text-base font-bold">ตั้งค่า Gemini API Key</h3>
-          <p class="text-xs t-muted">ใช้สำหรับฟีเจอร์ AI ช่วยแต่งต่อ และ AI สร้างตัวละคร หากยังไม่ใส่คีย์ ระบบจะใช้โหมดสำรองออฟไลน์อัตโนมัติ</p>
-          <div class="flex flex-col sm:flex-row gap-2">
-            <input id="apiKeyInput" type="password" oninput="saveApiKey()" placeholder="วาง Gemini API Key ที่นี่..." class="flex-1 px-3.5 py-2.5 rounded-xl t-bg border text-sm focus:outline-none" />
-            <button onclick="toggleApiKeyVisibility()" class="px-4 py-2.5 rounded-xl t-surface-2 border text-xs font-medium">แสดง/ซ่อน</button>
-          </div>
-        </div>
-        <div class="t-surface border rounded-2xl p-6 space-y-4">
-          <h3 class="text-base font-bold">สำรองและกู้คืนข้อมูล (JSON)</h3>
-          <div class="flex flex-wrap gap-3">
-            <button onclick="exportJSON()" class="px-4 py-2.5 rounded-xl t-accent text-sm font-medium">ส่งออกไฟล์สำรอง (.json)</button>
-            <label class="px-4 py-2.5 rounded-xl t-surface-2 border text-sm font-medium cursor-pointer">
-              นำเข้าไฟล์สำรอง (.json)
-              <input type="file" accept=".json,application/json" onchange="importJSON(event)" class="hidden" />
-            </label>
-            <button onclick="resetAllData()" class="px-4 py-2.5 rounded-xl t-danger border text-sm font-medium">ล้างข้อมูลทั้งหมดเป็นค่าว่าง</button>
-          </div>
-        </div>
-      </section>
-    </main>
-  </div>
+          const user = auth.currentUser;
+          if (!user) return;
 
-  <!-- โมดอลกลาง -->
-  <div id="modalBackdrop" class="fixed inset-0 z-50 bg-black/45 hidden items-center justify-center p-4">
-    <div id="modalBox" class="t-surface border rounded-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6 shadow-xl space-y-4">
-      <div class="flex items-center justify-between border-b pb-3" style="border-color: var(--border);">
-        <h3 id="modalTitle" class="text-base font-bold"></h3>
-        <button onclick="closeModal()" class="p-1.5 rounded-lg t-surface-2 t-muted">✕</button>
-      </div>
-      <div id="modalBody" class="space-y-3"></div>
-    </div>
-  </div>
+          this.enabled = true;
+          this.userId = user.uid;
+          const docRef = doc(db, 'artifacts', appId, 'users', user.uid, 'notebook', 'main');
 
-  <div id="toast" class="fixed bottom-5 right-5 z-50 hidden px-4 py-2.5 rounded-xl t-accent text-sm shadow-lg"></div>
+          // โหลดข้อมูลเริ่มต้นจากคลาวด์หากมี
+          const snap = await getDoc(docRef);
+          if (snap.exists() && snap.data()?.state) {
+            window.applyCloudState(snap.data().state);
+          } else if (window.getCurrentState) {
+            await this.save(window.getCurrentState());
+          }
+
+          // ฟังการเปลี่ยนแปลงแบบเรียลไทม์
+          onSnapshot(docRef, (docSnap) => {
+            if (docSnap.exists() && docSnap.data()?.state && !this._saving) {
+              window.applyCloudState(docSnap.data().state, true);
+            }
+          }, (err) => {
+            console.warn('Cloud sync listener error:', err);
+          });
+
+          window.updateCloudStatus('เชื่อมต่อคลาวด์แล้ว');
+        } catch (e) {
+          console.warn('Cloud init skipped:', e);
+          window.updateCloudStatus('ยังไม่ได้เชื่อมต่อคลาวด์');
+        }
+      },
+      async save(nextState) {
+        if (!this.enabled || !this.userId) return;
+        try {
+          this._saving = true;
+          const firebaseConfig = JSON.parse(firebaseConfigRaw);
+          const app = initializeApp(firebaseConfig);
+          const db = getFirestore(app);
+          const docRef = doc(db, 'artifacts', appId, 'users', this.userId, 'notebook', 'main');
+          await setDoc(docRef, { state: nextState, updatedAt: Date.now() }, { merge: true });
+          window.updateCloudStatus('บันทึกบนคลาวด์แล้ว');
+        } catch (e) {
+          console.warn('Cloud save error:', e);
+        } finally {
+          this._saving = false;
+        }
+      }
+    };
+
+    window.addEventListener('DOMContentLoaded', () => {
+      window.cloudNotebook.init();
+    });
+  </script>
 
   <script>
     const STORAGE_KEY = 'thai_novel_notebook_v1';
     const API_KEY_STORAGE = 'thai_novel_gemini_api_key_v1';
     const THEME_STORAGE = 'thai_novel_bible_theme_v1';
-
+    const GDOCS_LINK_STORAGE = 'thai_novel_gdocs_link_v1';
+    const PRESET_TAGS = [
+      'แฟนตาซี', 'ต่างโลก', 'ทะลุมิติ', 'เวทมนตร์', 'คนจิ๋ว', 'ย่อส่วน', 'โรงเรียน', 'ระบบ/เลเวล', 'เทพเซียน',
+      'โรแมนติก', 'ดราม่า', 'คอมเมดี้', 'ฟีลกู๊ด', 'อบอุ่นหัวใจ', 'สโลว์ไลฟ์', 'รักสามเส้า',
+      'สืบสวน', 'ลึกลับ', 'ฆาตกรรม', 'จิตวิทยา', 'ระทึกขวัญ', 'สยองขวัญ',
+      'แอ็กชัน', 'ผจญภัย', 'สงคราม', 'การเมือง', 'ล้างแค้น', 'เอาชีวิตรอด',
+      'ไซไฟ', 'ดิสโทเปีย', 'ย้อนยุค', 'พีเรียด', 'เกิดใหม่', 'เกิดใหม่ในร่างเด็ก', 'ย้อนเวลา',
+      'ชีวิตประจำวัน', 'ครอบครัว', 'มิตรภาพ', 'สัตว์วิเศษ', 'วาย', 'ยูริ', 'ฮาเร็ม', 'จบแฮปปี้'
+    ];
     const THEMES = [
       { id: 'parchment', label: 'สมุดกระดาษอุ่น', note: 'อบอุ่น อ่านสบาย', swatches: ['#FAF7F2', '#8B5E3C', '#C68B3B'] },
       { id: 'midnight', label: 'กลางคืนสายดาร์ก', note: 'เขียนดึก ถนอมสายตา', swatches: ['#0F1322', '#A78BFA', '#E5C17B'] },
@@ -495,7 +524,7 @@
 
     function createEmptyState() {
       return {
-        overview: { title: '', status: '', genre: '', author: '', tagline: '', notes: '' },
+        overview: { title: '', status: '', genre: '', tags: '', author: '', tagline: '', notes: '' },
         chapters: [],
         characters: [],
         relationships: [],
@@ -577,61 +606,119 @@
     });
 
     function loadState() {
-      try {
-        const raw = localStorage.getItem(STORAGE_KEY);
-        if (!raw) return createEmptyState();
-        return { ...createEmptyState(), ...JSON.parse(raw) };
-      } catch (_) {
-        return createEmptyState();
-      }
+      // ไม่โหลดข้อมูลจากเครื่อง (localStorage) — ใช้ข้อมูลบนคลาวด์/หน่วยความจำระหว่างใช้งานเท่านั้น
+      return createEmptyState();
     }
 
     function saveState() {
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-        updateStatsAndBadges();
-        const el = document.getElementById('saveStatus');
-        if (el) el.innerHTML = '<span class="w-2 h-2 rounded-full" style="background: var(--sage);"></span> บันทึกแล้ว';
-      } catch (_) {
-        showToast('ไม่สามารถบันทึกลง localStorage ได้');
+      updateStatsAndBadges();
+      const el = document.getElementById('saveStatus');
+      if (el) {
+        el.innerHTML = window.cloudNotebook?.enabled
+          ? '<span class="w-2 h-2 rounded-full" style="background: var(--amber);"></span> กำลังบันทึกขึ้นคลาวด์...'
+          : '<span class="w-2 h-2 rounded-full" style="background: var(--sage);"></span> อยู่ในหน่วยความจำ (ไม่ลงเครื่อง)';
+      }
+      clearTimeout(window._cloudSaveTimer);
+      window._cloudSaveTimer = setTimeout(() => {
+        window.cloudNotebook?.save?.(state);
+      }, 500);
+    }
+
+    function saveNow() {
+      saveState();
+      if (window.cloudNotebook?.enabled) {
+        window.cloudNotebook.save(state);
+        showToast('บันทึกข้อมูลขึ้นคลาวด์เรียบร้อยแล้ว');
+      } else {
+        showToast('ไม่ได้บันทึกลงเครื่องครับ (ต้องเปิดระบบคลาวด์เพื่อบันทึกข้ามรอบ)');
       }
     }
 
-    function getApiKey() { return (localStorage.getItem(API_KEY_STORAGE) || '').trim(); }
+    window.getCurrentState = () => state;
+    window.applyCloudState = (incoming, silent = false) => {
+      if (!incoming || typeof incoming !== 'object') return;
+      const serialized = JSON.stringify(incoming);
+      if (serialized === JSON.stringify(state)) return;
+      state = { ...createEmptyState(), ...incoming };
+      renderCurrentPage();
+      updateStatsAndBadges();
+      if (!silent) showToast('โหลดข้อมูลจากคลาวด์แล้ว');
+    };
+    window.updateCloudStatus = (label) => {
+      const el = document.getElementById('saveStatus');
+      if (el) {
+        el.innerHTML = `<span class="w-2 h-2 rounded-full" style="background: var(--sage);"></span> ${escapeHtml(label)}`;
+      }
+    };
+
+    function getApiKey() {
+      try {
+        return (localStorage.getItem(API_KEY_STORAGE) || '').trim();
+      } catch (_) {
+        return '';
+      }
+    }
+
     function saveApiKey() {
-      const val = document.getElementById('apiKeyInput').value.trim();
-      localStorage.setItem(API_KEY_STORAGE, val);
+      const input = document.getElementById('apiKeyInput');
+      const val = (input?.value || '').trim();
+      try { localStorage.setItem(API_KEY_STORAGE, val); } catch (_) {}
       updateApiKeyIndicator();
       showToast(val ? 'บันทึก API Key แล้ว' : 'ล้าง API Key แล้ว');
     }
+
     function toggleApiKeyVisibility() {
       const input = document.getElementById('apiKeyInput');
-      input.type = input.type === 'password' ? 'text' : 'password';
+      if (input) input.type = input.type === 'password' ? 'text' : 'password';
     }
+
     function updateApiKeyIndicator() {
       const dot = document.getElementById('apiKeyDot');
       if (!dot) return;
-      dot.style.background = getApiKey() ? 'var(--sage)' : 'var(--muted)';
-      dot.classList.toggle('opacity-40', !getApiKey());
+      if (getApiKey()) {
+        dot.style.background = 'var(--sage)';
+        dot.style.opacity = '1';
+        dot.title = 'เชื่อมต่อ Gemini API Key แล้ว';
+      } else {
+        dot.style.background = 'var(--muted)';
+        dot.style.opacity = '0.4';
+        dot.title = 'ยังไม่ได้ใส่ API Key (ใช้โหมดสำรอง)';
+      }
     }
 
     function showToast(msg) {
-      const t = document.getElementById('toast');
+      let t = document.getElementById('toast');
+      if (!t) {
+        t = document.createElement('div');
+        t.id = 'toast';
+        t.className = 'fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl text-sm shadow-lg';
+        t.style.background = 'var(--ink)';
+        t.style.color = 'var(--surface)';
+        document.body.appendChild(t);
+      }
       t.textContent = msg;
       t.classList.remove('hidden');
       clearTimeout(window._toastTimer);
       window._toastTimer = setTimeout(() => t.classList.add('hidden'), 2600);
     }
 
-    function uid() { return 'id_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7); }
+    function uid() {
+      return 'id_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
+    }
 
     function countWordsThai(text) {
       const clean = (text || '').trim();
       if (!clean) return 0;
-      return clean.split(/\s+/).filter(Boolean).reduce((sum, seg) => {
-        if (/[\u0E00-\u0E7F]/.test(seg) && seg.length > 12) return sum + Math.ceil(seg.length / 4);
-        return sum + 1;
-      }, 0);
+      const segments = clean.split(/\s+/).filter(Boolean);
+      let total = 0;
+      for (const seg of segments) {
+        if (/[\u0E00-\u0E7F]/.test(seg) && seg.length > 12) {
+          total += Math.ceil(seg.length / 4);
+        } else {
+          total += 1;
+        }
+      }
+      return total;
     }
 
     const PAGE_META = {
@@ -674,7 +761,10 @@
         overview: renderOverview, chapters: renderChapters, characters: renderCharacters,
         relationships: renderRelationships, timeline: renderTimeline, locations: renderLocations,
         rules: renderRules, plots: renderPlots,
-        settings: () => { document.getElementById('apiKeyInput').value = getApiKey(); },
+        settings: () => {
+          const el = document.getElementById('apiKeyInput');
+          if (el) el.value = getApiKey();
+        },
       };
       map[currentPage]?.();
     }
@@ -698,11 +788,34 @@
     }
 
     function renderOverview() {
-      ['title', 'status', 'genre', 'author', 'tagline', 'notes'].forEach(k => {
+      ['title', 'status', 'genre', 'tags', 'author', 'tagline', 'notes'].forEach(k => {
         const el = document.getElementById('overview' + k[0].toUpperCase() + k.slice(1));
         if (el) el.value = state.overview[k] || '';
       });
+      renderOverviewTagChips();
       updateStatsAndBadges();
+    }
+
+    function renderOverviewTagChips() {
+      const box = document.getElementById('overviewTagChips');
+      if (!box) return;
+      const selected = (state.overview.tags || '').split(',').map(t => t.trim()).filter(Boolean);
+      box.innerHTML = PRESET_TAGS.map(tag => {
+        const active = selected.includes(tag);
+        return `<button type="button" onclick="toggleOverviewTag('${tag}')" class="px-2.5 py-1 rounded-full text-xs border transition ${active ? 't-accent' : 't-bg t-muted hover:opacity-80'}">${active ? '✓ ' : '+ '}${escapeHtml(tag)}</button>`;
+      }).join('');
+    }
+
+    function toggleOverviewTag(tag) {
+      const list = (state.overview.tags || '').split(',').map(t => t.trim()).filter(Boolean);
+      const idx = list.indexOf(tag);
+      if (idx >= 0) list.splice(idx, 1);
+      else list.push(tag);
+      state.overview.tags = list.join(', ');
+      const input = document.getElementById('overviewTags');
+      if (input) input.value = state.overview.tags;
+      saveState();
+      renderOverviewTagChips();
     }
 
     function updateOverview() {
@@ -710,6 +823,7 @@
         title: document.getElementById('overviewTitle').value,
         status: document.getElementById('overviewStatus').value,
         genre: document.getElementById('overviewGenre').value,
+        tags: document.getElementById('overviewTags').value,
         author: document.getElementById('overviewAuthor').value,
         tagline: document.getElementById('overviewTagline').value,
         notes: document.getElementById('overviewNotes').value,
@@ -1263,6 +1377,49 @@
     function closeModal() { const bd = document.getElementById('modalBackdrop'); bd.classList.add('hidden'); bd.classList.remove('flex'); }
     function escapeHtml(s) { return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
     function escapeAttr(s) { return escapeHtml(s).replace(/'/g, '&#39;'); }
+
+    // คัดลอกต้นฉบับบทปัจจุบันแล้วเปิดหน้า Google Docs (พร้อมให้เลือกสร้างเอกสารใหม่หรือวางลิงก์เอกสารที่เชื่อมต่อไว้)
+    function exportChapterToGoogleDocs() {
+      const chap = state.chapters.find(c => c.id === currentChapterId);
+      if (!chap) { showToast('กรุณาเลือกบทก่อนครับ'); return; }
+      const header = `${state.overview.title ? state.overview.title + ' — ' : ''}บทที่ ${chap.number || ''} ${chap.title || ''}`.trim();
+      const fullText = `${header}\n\n${chap.summary ? '[สรุปย่อ]\n' + chap.summary + '\n\n' : ''}${chap.content || ''}`;
+
+      const temp = document.createElement('textarea');
+      temp.value = fullText;
+      document.body.appendChild(temp);
+      temp.select();
+      try {
+        document.execCommand('copy');
+      } catch (_) {}
+      document.body.removeChild(temp);
+
+      const savedDocUrl = window._gdocsUrl || '';
+      openModal('📄 เชื่อมต่อกับ Google Docs', `
+        <div class="space-y-3 text-sm">
+          <p class="t-muted text-xs">คัดลอกเนื้อหา <strong>${escapeHtml(header)}</strong> ไว้ในคลิปบอร์ดเรียบร้อยแล้ว</p>
+          <div>
+            <label class="block text-xs t-muted mb-1">ลิงก์เอกสาร Google Docs ของคุณ (ไม่บังคับ)</label>
+            <input id="gdocsUrlInput" type="url" value="${escapeAttr(savedDocUrl)}" placeholder="https://docs.google.com/document/d/..." class="w-full px-3 py-2 rounded-xl t-bg border text-sm" />
+          </div>
+          <div class="flex flex-wrap justify-end gap-2 pt-2">
+            <button onclick="saveGDocsUrlAndOpen('https://docs.new')" class="px-4 py-2 rounded-xl t-surface-2 border text-xs font-medium">✨ สร้างเอกสารใหม่ (docs.new)</button>
+            <button onclick="saveGDocsUrlAndOpen()" class="px-4 py-2 rounded-xl t-accent text-xs font-medium">เปิด Google Docs ที่เชื่อมต่อ</button>
+          </div>
+          <p class="text-[11px] t-muted">เมื่อเปิดหน้า Google Docs แล้ว ให้กด <strong>Ctrl + V</strong> เพื่อวางต้นฉบับได้ทันทีครับ</p>
+        </div>
+      `);
+    }
+
+    function saveGDocsUrlAndOpen(fallbackUrl) {
+      const input = document.getElementById('gdocsUrlInput');
+      const url = (input?.value || '').trim();
+      if (url) window._gdocsUrl = url;
+      const target = fallbackUrl || url || 'https://docs.google.com/document/u/0/';
+      window.open(target, '_blank', 'noopener');
+      closeModal();
+      showToast('เปิด Google Docs แล้ว กด Ctrl + V เพื่อวางเนื้อหาได้เลย');
+    }
 
     applyTheme(activeTheme);
     updateApiKeyIndicator();
