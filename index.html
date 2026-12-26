@@ -374,10 +374,12 @@
                   <label class="text-xs font-medium t-muted">ต้นฉบับนิยาย</label>
                   <div class="flex flex-wrap items-center gap-2">
                     <button onclick="runThaiSpellCheck()" class="px-3 py-1.5 rounded-xl t-surface-2 border text-xs font-medium transition">🔍 ตรวจคำผิด</button>
+                    <button onclick="quickContinueChapter()" class="px-3 py-1.5 rounded-xl t-accent text-xs font-medium transition shadow-sm">⚡ แต่งต่อทันที</button>
                     <button onclick="openAiContinueModal()" class="px-3 py-1.5 rounded-xl t-accent-soft border text-xs font-medium transition">✨ AI ช่วยแต่งต่อ / แนะนำทิศทาง</button>
                     <button onclick="exportChapterToGoogleDocs()" class="px-3 py-1.5 rounded-xl t-surface-2 border text-xs font-medium transition">📄 ส่งไป Google Docs</button>
                   </div>
                 </div>
+                <input id="chapAiHint" type="text" placeholder="คำสั่งสั้นๆ ให้ AI แต่งต่อจากจุดนี้ (ไม่ใส่ก็ได้ เช่น ให้พระเอกตอบกลับแบบเย็นชา, เผยเบาะแสปม)..." class="w-full mb-2 px-3.5 py-2 rounded-xl t-bg border text-xs focus:outline-none" />
                 <textarea id="chapContent" rows="14" oninput="saveCurrentChapter()" placeholder="วางหรือพิมพ์ต้นฉบับนิยายในบทนี้..." class="manuscript-editor w-full px-4 py-3 rounded-xl t-bg border text-base focus:outline-none"></textarea>
               </div>
               <div id="spellCheckBox" class="hidden p-4 rounded-xl t-surface-2 border space-y-2">
@@ -515,8 +517,17 @@
       enabled: false,
       userId: '',
       async init() {
+        const setStatus = (msg) => {
+          if (typeof window.updateCloudStatus === 'function') {
+            window.updateCloudStatus(msg);
+          } else {
+            const el = document.getElementById('saveStatus');
+            if (el) el.textContent = msg;
+          }
+        };
+
         if (!firebaseConfigRaw) {
-          window.updateCloudStatus('โหมดออนไลน์ชั่วคราว (ไม่ลงเครื่อง)');
+          setStatus('โหมดออนไลน์ชั่วคราว (ไม่ลงเครื่อง)');
           return;
         }
         try {
@@ -541,7 +552,7 @@
           // โหลดข้อมูลเริ่มต้นจากคลาวด์หากมี
           const snap = await getDoc(docRef);
           if (snap.exists() && snap.data()?.state) {
-            window.applyCloudState(snap.data().state);
+            window.applyCloudState?.(snap.data().state);
           } else if (window.getCurrentState) {
             await this.save(window.getCurrentState());
           }
@@ -549,16 +560,16 @@
           // ฟังการเปลี่ยนแปลงแบบเรียลไทม์
           onSnapshot(docRef, (docSnap) => {
             if (docSnap.exists() && docSnap.data()?.state && !this._saving) {
-              window.applyCloudState(docSnap.data().state, true);
+              window.applyCloudState?.(docSnap.data().state, true);
             }
           }, (err) => {
             console.warn('Cloud sync listener error:', err);
           });
 
-          window.updateCloudStatus('เชื่อมต่อคลาวด์แล้ว');
+          setStatus('เชื่อมต่อคลาวด์แล้ว');
         } catch (e) {
           console.warn('Cloud init skipped:', e);
-          window.updateCloudStatus('ยังไม่ได้เชื่อมต่อคลาวด์');
+          setStatus('ยังไม่ได้เชื่อมต่อคลาวด์');
         }
       },
       async save(nextState) {
@@ -570,7 +581,9 @@
           const db = getFirestore(app);
           const docRef = doc(db, 'artifacts', appId, 'users', this.userId, 'notebook', 'main');
           await setDoc(docRef, { state: nextState, updatedAt: Date.now() }, { merge: true });
-          window.updateCloudStatus('บันทึกบนคลาวด์แล้ว');
+          if (typeof window.updateCloudStatus === 'function') {
+            window.updateCloudStatus('บันทึกบนคลาวด์แล้ว');
+          }
         } catch (e) {
           console.warn('Cloud save error:', e);
         } finally {
@@ -585,282 +598,28 @@
   </script>
 
   <script>
-    const STORAGE_KEY = 'thai_novel_notebook_v1';
-    const API_KEY_STORAGE = 'thai_novel_gemini_api_key_v1';
-    const THEME_STORAGE = 'thai_novel_bible_theme_v1';
-    const GDOCS_LINK_STORAGE = 'thai_novel_gdocs_link_v1';
-    const PRESET_TAGS = [
-      'แฟนตาซี', 'ต่างโลก', 'ทะลุมิติ', 'เวทมนตร์', 'คนจิ๋ว', 'ย่อส่วน', 'โรงเรียน', 'ระบบ/เลเวล', 'เทพเซียน',
-      'โรแมนติก', 'ดราม่า', 'คอมเมดี้', 'ฟีลกู๊ด', 'อบอุ่นหัวใจ', 'สโลว์ไลฟ์', 'รักสามเส้า',
-      'สืบสวน', 'ลึกลับ', 'ฆาตกรรม', 'จิตวิทยา', 'ระทึกขวัญ', 'สยองขวัญ',
-      'แอ็กชัน', 'ผจญภัย', 'สงคราม', 'การเมือง', 'ล้างแค้น', 'เอาชีวิตรอด',
-      'ไซไฟ', 'ดิสโทเปีย', 'ย้อนยุค', 'พีเรียด', 'เกิดใหม่', 'เกิดใหม่ในร่างเด็ก', 'ย้อนเวลา',
-      'ชีวิตประจำวัน', 'ครอบครัว', 'มิตรภาพ', 'สัตว์วิเศษ', 'วาย', 'ยูริ', 'ฮาเร็ม', 'จบแฮปปี้'
-    ];
-    const THEMES = [
-      { id: 'parchment', label: 'สมุดกระดาษอุ่น', note: 'อบอุ่น อ่านสบาย', swatches: ['#FAF7F2', '#8B5E3C', '#C68B3B'] },
-      { id: 'midnight', label: 'กลางคืนสายดาร์ก', note: 'เขียนดึก ถนอมสายตา', swatches: ['#0F1322', '#A78BFA', '#E5C17B'] },
-      { id: 'pastel', label: 'พาสเทลละมุน', note: 'นุ่มนวล ชวนฝัน', swatches: ['#FAF6FC', '#8B5CF6', '#D47A99'] },
-      { id: 'matcha', label: 'ชาเขียวมินิมอล', note: 'สะอาด สงบ เรียบง่าย', swatches: ['#F3F6F2', '#2F5D46', '#7A9A65'] },
-      { id: 'velvet', label: 'กุหลาบแวมไพร์', note: 'เข้มขลัง มีมิติ', swatches: ['#1A0D14', '#E5A49B', '#F0C987'] },
-    ];
+    // =========================================================================
+    // ฟังก์ชันช่วยเหลือหลัก (UI, แจ้งเตือน, คลาวด์ และความปลอดภัยของข้อความ)
+    // =========================================================================
+    function toggleSidebar(open) {
+      const sb = document.getElementById('sidebar');
+      const bd = document.getElementById('sidebarBackdrop');
+      if (!sb || !bd) return;
 
-    function createEmptyState() {
-      return {
-        overview: { title: '', status: '', genre: '', tags: '', author: '', tagline: '', notes: '' },
-        chapters: [],
-        characters: [],
-        relationships: [],
-        timeline: [],
-        locations: [],
-        rules: [],
-        plots: [],
-      };
-    }
-
-    function createLibraryStore(initialNovel = null) {
-      const novel = initialNovel ? { ...createEmptyState(), ...initialNovel } : createEmptyState();
-      const id = novel.id || uid();
-      return {
-        activeNovelId: id,
-        novels: { [id]: { ...novel, id } },
-      };
-    }
-
-    function normalizeToLibrary(raw) {
-      if (!raw || typeof raw !== 'object') return createLibraryStore();
-      if (raw.novels && typeof raw.novels === 'object') {
-        const ids = Object.keys(raw.novels);
-        if (!ids.length) return createLibraryStore();
-        const normalizedNovels = {};
-        ids.forEach(k => {
-          const n = raw.novels[k] || {};
-          normalizedNovels[k] = { ...createEmptyState(), ...n, id: k };
-        });
-        const activeId = normalizedNovels[raw.activeNovelId] ? raw.activeNovelId : ids[0];
-        return { activeNovelId: activeId, novels: normalizedNovels };
-      }
-      return createLibraryStore(raw);
-    }
-
-    let library = loadState();
-    let state = library.novels[library.activeNovelId];
-    let activeTheme = loadTheme();
-    let currentPage = 'overview';
-    let currentChapterId = state.chapters[0]?.id || null;
-
-    function loadTheme() {
-      try {
-        const saved = localStorage.getItem(THEME_STORAGE);
-        return THEMES.some(t => t.id === saved) ? saved : 'parchment';
-      } catch (_) {
-        return 'parchment';
-      }
-    }
-
-    function syncActiveNovelToLibrary() {
-      if (!library.activeNovelId) library.activeNovelId = uid();
-      state.id = library.activeNovelId;
-      library.novels[library.activeNovelId] = state;
-    }
-
-    function renderNovelSelector() {
-      const sel = document.getElementById('novelSelector');
-      if (!sel) return;
-      const entries = Object.values(library.novels);
-      sel.innerHTML = entries.map((n, idx) => {
-        const label = (n.overview?.title || '').trim() || `เรื่องที่ ${idx + 1} (ยังไม่ตั้งชื่อ)`;
-        return `<option value="${escapeAttr(n.id)}" ${n.id === library.activeNovelId ? 'selected' : ''}>${escapeHtml(label)}</option>`;
-      }).join('');
-    }
-
-    function createNewNovel() {
-      syncActiveNovelToLibrary();
-      const newId = uid();
-      const fresh = { ...createEmptyState(), id: newId };
-      library.novels[newId] = fresh;
-      library.activeNovelId = newId;
-      state = fresh;
-      currentChapterId = null;
-      renderNovelSelector();
-      renderCurrentPage();
-      saveState();
-      showToast('สร้างเรื่องใหม่แล้ว');
-    }
-
-    function switchNovel(novelId) {
-      if (!library.novels[novelId]) return;
-      syncActiveNovelToLibrary();
-      library.activeNovelId = novelId;
-      state = library.novels[novelId];
-      currentChapterId = state.chapters[0]?.id || null;
-      renderNovelSelector();
-      renderCurrentPage();
-      updateStatsAndBadges();
-      showToast(`สลับไปยัง "${state.overview.title || 'เรื่องที่เลือก'}" แล้ว`);
-    }
-
-    function deleteCurrentNovel() {
-      const ids = Object.keys(library.novels);
-      if (ids.length <= 1) {
-        resetAllData();
-        return;
-      }
-      delete library.novels[library.activeNovelId];
-      const nextId = Object.keys(library.novels)[0];
-      library.activeNovelId = nextId;
-      state = library.novels[nextId];
-      currentChapterId = state.chapters[0]?.id || null;
-      renderNovelSelector();
-      renderCurrentPage();
-      saveState();
-      showToast('ลบเรื่องออกจากคลังแล้ว');
-    }
-
-    function applyTheme(themeId, notifyUser = false) {
-      const valid = THEMES.some(t => t.id === themeId) ? themeId : 'parchment';
-      activeTheme = valid;
-      document.body.setAttribute('data-theme', valid);
-      try { localStorage.setItem(THEME_STORAGE, valid); } catch (_) {}
-      renderThemeSwitcher();
-      if (notifyUser) {
-        const label = THEMES.find(t => t.id === valid)?.label || valid;
-        showToast(`เปลี่ยนธีมเป็น "${label}" แล้ว`);
-      }
-    }
-
-    function toggleThemeMenu() {
-      const menu = document.getElementById('themeMenu');
-      if (menu) menu.classList.toggle('hidden');
-    }
-
-    function selectTheme(id) {
-      const menu = document.getElementById('themeMenu');
-      if (menu) menu.classList.add('hidden');
-      applyTheme(id, true);
-    }
-
-    function renderThemeSwitcher() {
-      const cur = THEMES.find(t => t.id === activeTheme) || THEMES[0];
-      const sw = document.getElementById('themeSwatches');
-      const lbl = document.getElementById('themeLabel');
-      const menu = document.getElementById('themeMenu');
-      if (sw) sw.innerHTML = cur.swatches.map(h => `<span class="w-3.5 h-3.5 rounded-full border border-black/20" style="background:${h};"></span>`).join('');
-      if (lbl) lbl.textContent = cur.label;
-      if (menu) {
-        menu.innerHTML = THEMES.map(t => {
-          const active = t.id === activeTheme;
-          return `
-            <button type="button" onclick="selectTheme('${t.id}')" class="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-left transition ${active ? 't-accent-soft border font-semibold' : 'hover:opacity-85'}">
-              <span class="flex items-center -space-x-1 shrink-0">
-                ${t.swatches.map(h => `<span class="w-4 h-4 rounded-full border border-black/20" style="background:${h};"></span>`).join('')}
-              </span>
-              <span class="min-w-0 flex-1">
-                <span class="block text-xs leading-tight">${escapeHtml(t.label)}</span>
-                <span class="block text-[10px] t-muted">${escapeHtml(t.note)}</span>
-              </span>
-              ${active ? '<span class="text-xs">✓</span>' : ''}
-            </button>
-          `;
-        }).join('');
-      }
-    }
-
-    document.addEventListener('click', (e) => {
-      const menu = document.getElementById('themeMenu');
-      if (!menu || menu.classList.contains('hidden')) return;
-      if (!e.target.closest('#themeMenu') && !e.target.closest('button[onclick="toggleThemeMenu()"]')) {
-        menu.classList.add('hidden');
-      }
-    });
-
-    function loadState() {
-      // ไม่โหลดข้อมูลจากเครื่อง (localStorage) — ใช้ข้อมูลบนคลาวด์/หน่วยความจำระหว่างใช้งานเท่านั้น
-      return createLibraryStore();
-    }
-
-    function saveState() {
-      syncActiveNovelToLibrary();
-      renderNovelSelector();
-      updateStatsAndBadges();
-      const el = document.getElementById('saveStatus');
-      if (el) {
-        el.innerHTML = window.cloudNotebook?.enabled
-          ? '<span class="w-2 h-2 rounded-full" style="background: var(--amber);"></span> กำลังบันทึกขึ้นคลาวด์...'
-          : '<span class="w-2 h-2 rounded-full" style="background: var(--sage);"></span> อยู่ในหน่วยความจำ (ไม่ลงเครื่อง)';
-      }
-      clearTimeout(window._cloudSaveTimer);
-      window._cloudSaveTimer = setTimeout(() => {
-        window.cloudNotebook?.save?.(library);
-      }, 500);
-    }
-
-    function saveNow() {
-      saveState();
-      if (window.cloudNotebook?.enabled) {
-        window.cloudNotebook.save(library);
-        showToast('บันทึกข้อมูลขึ้นคลาวด์เรียบร้อยแล้ว');
+      const shouldOpen = typeof open === 'boolean' ? open : sb.classList.contains('-translate-x-full');
+      if (shouldOpen) {
+        sb.classList.remove('-translate-x-full');
+        bd.classList.remove('hidden');
       } else {
-        showToast('ไม่ได้บันทึกลงเครื่องครับ (ต้องเปิดระบบคลาวด์เพื่อบันทึกข้ามรอบ)');
+        sb.classList.add('-translate-x-full');
+        bd.classList.add('hidden');
       }
     }
 
-    window.getCurrentState = () => {
-      syncActiveNovelToLibrary();
-      return library;
-    };
-    window.applyCloudState = (incoming, silent = false) => {
-      if (!incoming || typeof incoming !== 'object') return;
-      const normalized = normalizeToLibrary(incoming);
-      if (JSON.stringify(normalized) === JSON.stringify(library)) return;
-      library = normalized;
-      state = library.novels[library.activeNovelId];
-      currentChapterId = state.chapters[0]?.id || null;
-      renderNovelSelector();
-      renderCurrentPage();
-      updateStatsAndBadges();
-      if (!silent) showToast('โหลดข้อมูลจากคลาวด์แล้ว');
-    };
-    window.updateCloudStatus = (label) => {
+    function updateCloudStatus(message) {
       const el = document.getElementById('saveStatus');
-      if (el) {
-        el.innerHTML = `<span class="w-2 h-2 rounded-full" style="background: var(--sage);"></span> ${escapeHtml(label)}`;
-      }
-    };
-
-    function getApiKey() {
-      try {
-        return (localStorage.getItem(API_KEY_STORAGE) || '').trim();
-      } catch (_) {
-        return '';
-      }
-    }
-
-    function saveApiKey() {
-      const input = document.getElementById('apiKeyInput');
-      const val = (input?.value || '').trim();
-      try { localStorage.setItem(API_KEY_STORAGE, val); } catch (_) {}
-      updateApiKeyIndicator();
-      showToast(val ? 'บันทึก API Key แล้ว' : 'ล้าง API Key แล้ว');
-    }
-
-    function toggleApiKeyVisibility() {
-      const input = document.getElementById('apiKeyInput');
-      if (input) input.type = input.type === 'password' ? 'text' : 'password';
-    }
-
-    function updateApiKeyIndicator() {
-      const dot = document.getElementById('apiKeyDot');
-      if (!dot) return;
-      if (getApiKey()) {
-        dot.style.background = 'var(--sage)';
-        dot.style.opacity = '1';
-        dot.title = 'เชื่อมต่อ Gemini API Key แล้ว';
-      } else {
-        dot.style.background = 'var(--muted)';
-        dot.style.opacity = '0.4';
-        dot.title = 'ยังไม่ได้ใส่ API Key (ใช้โหมดสำรอง)';
-      }
+      if (!el) return;
+      el.innerHTML = `<span class="w-2 h-2 rounded-full" style="background: var(--sage);"></span> ${escapeHtml(message)}`;
     }
 
     function showToast(msg) {
@@ -868,15 +627,43 @@
       if (!t) {
         t = document.createElement('div');
         t.id = 'toast';
-        t.className = 'fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl text-sm shadow-lg';
-        t.style.background = 'var(--ink)';
-        t.style.color = 'var(--surface)';
+        t.className = 'fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl t-surface border text-sm shadow-lg transition';
         document.body.appendChild(t);
       }
       t.textContent = msg;
       t.classList.remove('hidden');
       clearTimeout(window._toastTimer);
       window._toastTimer = setTimeout(() => t.classList.add('hidden'), 2600);
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function escapeAttr(str) {
+      return escapeHtml(str).replace(/'/g, '&#39;');
+    }
+
+    function openModal(title, html) {
+      const titleEl = document.getElementById('modalTitle');
+      const bodyEl = document.getElementById('modalBody');
+      const bd = document.getElementById('modalBackdrop');
+      if (!titleEl || !bodyEl || !bd) return;
+      titleEl.textContent = title;
+      bodyEl.innerHTML = html;
+      bd.classList.remove('hidden');
+      bd.classList.add('flex');
+    }
+
+    function closeModal() {
+      const bd = document.getElementById('modalBackdrop');
+      if (!bd) return;
+      bd.classList.add('hidden');
+      bd.classList.remove('flex');
     }
 
     function uid() {
@@ -898,6 +685,44 @@
       return total;
     }
 
+    const API_KEY_STORAGE = 'thai_novel_gemini_api_key_v1';
+
+    function getApiKey() {
+      try {
+        return (sessionStorage.getItem(API_KEY_STORAGE) || '').trim();
+      } catch (_) {
+        return '';
+      }
+    }
+
+    function saveApiKey() {
+      const input = document.getElementById('apiKeyInput');
+      const val = (input?.value || '').trim();
+      try {
+        sessionStorage.setItem(API_KEY_STORAGE, val);
+      } catch (_) {}
+      updateApiKeyIndicator();
+      showToast(val ? 'บันทึก API Key ชั่วคราวแล้ว' : 'ล้าง API Key แล้ว');
+    }
+
+    function toggleApiKeyVisibility() {
+      const input = document.getElementById('apiKeyInput');
+      if (!input) return;
+      input.type = input.type === 'password' ? 'text' : 'password';
+    }
+
+    function updateApiKeyIndicator() {
+      const dot = document.getElementById('apiKeyDot');
+      if (!dot) return;
+      if (getApiKey()) {
+        dot.style.background = 'var(--sage)';
+        dot.classList.remove('opacity-40');
+      } else {
+        dot.style.background = 'var(--muted)';
+        dot.classList.add('opacity-40');
+      }
+    }
+
     const PAGE_META = {
       overview: ['ภาพรวมเรื่อง', 'จัดการชื่อเรื่อง สถานะ และโน้ตหลักของนิยาย'],
       chapters: ['บันทึกรายบท', 'วางต้นฉบับ เขียนสรุป ตรวจคำผิด และใช้ AI ช่วยแต่งต่อ'],
@@ -910,132 +735,411 @@
       settings: ['ตั้งค่า AI & สำรองข้อมูล', 'ตั้งค่า Gemini API Key และนำเข้า/ส่งออก JSON'],
     };
 
+    function createEmptyNovel(title = '') {
+      return {
+        id: uid(),
+        overview: {
+          title,
+          status: '',
+          genre: '',
+          tags: '',
+          author: '',
+          tagline: '',
+          notes: '',
+        },
+        chapters: [],
+        characters: [],
+        relationships: [],
+        timeline: [],
+        locations: [],
+        rules: [],
+        plots: [],
+      };
+    }
+
+    function createEmptyLibrary() {
+      const first = createEmptyNovel('');
+      return {
+        activeNovelId: first.id,
+        novels: [first],
+      };
+    }
+
+    let library = createEmptyLibrary();
+    let state = library.novels[0];
+    let currentPage = 'overview';
+    let currentChapterId = null;
+
+    function getActiveNovel() {
+      if (!Array.isArray(library.novels) || !library.novels.length) {
+        library = createEmptyLibrary();
+      }
+      const found = library.novels.find(n => n.id === library.activeNovelId) || library.novels[0];
+      library.activeNovelId = found.id;
+      state = found;
+      return found;
+    }
+
+    window.getCurrentState = function () {
+      return library;
+    };
+
+    window.applyCloudState = function (cloudState) {
+      if (!cloudState || typeof cloudState !== 'object') return;
+      if (Array.isArray(cloudState.novels) && cloudState.novels.length) {
+        library = {
+          activeNovelId: cloudState.activeNovelId || cloudState.novels[0].id,
+          novels: cloudState.novels,
+        };
+      } else {
+        const migrated = { ...createEmptyNovel(cloudState.overview?.title || ''), ...cloudState, id: uid() };
+        library = { activeNovelId: migrated.id, novels: [migrated] };
+      }
+      getActiveNovel();
+      currentChapterId = state.chapters?.[0]?.id || null;
+      renderNovelSelector();
+      updateStatsAndBadges();
+      renderCurrentPage();
+    };
+
+    function saveState() {
+      getActiveNovel();
+      updateStatsAndBadges();
+      if (window.cloudNotebook?.enabled && typeof window.cloudNotebook.save === 'function') {
+        window.cloudNotebook.save(library);
+      } else {
+        updateCloudStatus('อยู่ในหน่วยความจำ (ไม่ลงเครื่อง)');
+      }
+    }
+
+    function saveNow() {
+      saveState();
+      showToast('บันทึกข้อมูลบนคลาวด์แล้ว');
+    }
+
+    function renderNovelSelector() {
+      const sel = document.getElementById('novelSelector');
+      if (!sel) return;
+      getActiveNovel();
+      sel.innerHTML = library.novels.map(n => {
+        const label = n.overview?.title?.trim() || 'ยังไม่ได้ตั้งชื่อเรื่อง';
+        return `<option value="${escapeAttr(n.id)}" ${n.id === library.activeNovelId ? 'selected' : ''}>${escapeHtml(label)}</option>`;
+      }).join('');
+    }
+
+    function switchNovel(id) {
+      if (!library.novels.some(n => n.id === id)) return;
+      library.activeNovelId = id;
+      getActiveNovel();
+      currentChapterId = state.chapters?.[0]?.id || null;
+      renderNovelSelector();
+      updateStatsAndBadges();
+      renderCurrentPage();
+      saveState();
+    }
+
+    function createNewNovel() {
+      const next = createEmptyNovel('');
+      library.novels.push(next);
+      library.activeNovelId = next.id;
+      getActiveNovel();
+      currentChapterId = null;
+      renderNovelSelector();
+      updateStatsAndBadges();
+      navigate('overview');
+      saveState();
+      showToast('สร้างเรื่องใหม่แล้ว');
+    }
+
+    function deleteCurrentNovel() {
+      if (library.novels.length <= 1) {
+        showToast('ต้องมีนิยายอย่างน้อย 1 เรื่องในคลัง');
+        return;
+      }
+      library.novels = library.novels.filter(n => n.id !== library.activeNovelId);
+      library.activeNovelId = library.novels[0].id;
+      getActiveNovel();
+      currentChapterId = state.chapters?.[0]?.id || null;
+      renderNovelSelector();
+      updateStatsAndBadges();
+      renderCurrentPage();
+      saveState();
+      showToast('ลบเรื่องที่เลือกแล้ว');
+    }
+
     function navigate(page) {
       currentPage = page;
       document.querySelectorAll('.page-view').forEach(el => el.classList.add('hidden'));
-      document.getElementById('page-' + page)?.classList.remove('hidden');
+      const target = document.getElementById('page-' + page);
+      if (target) target.classList.remove('hidden');
+
       document.querySelectorAll('.nav-btn').forEach(btn => {
         const active = btn.dataset.page === page;
         btn.classList.toggle('t-accent', active);
-        btn.classList.toggle('hover:opacity-80', !active);
+        btn.classList.toggle('text-white', active);
+        btn.classList.toggle('t-surface-2', !active);
       });
+
       const [title, sub] = PAGE_META[page] || ['สมุดเก็บนิยาย', ''];
-      document.getElementById('pageTitle').textContent = title;
-      document.getElementById('pageSubtitle').textContent = sub;
+      const titleEl = document.getElementById('pageTitle');
+      const subEl = document.getElementById('pageSubtitle');
+      if (titleEl) titleEl.textContent = title;
+      if (subEl) subEl.textContent = sub;
+
       toggleSidebar(false);
       renderCurrentPage();
     }
 
-    function toggleSidebar(open) {
-      const sb = document.getElementById('sidebar');
-      const bd = document.getElementById('sidebarBackdrop');
-      sb.classList.toggle('-translate-x-full', !open);
-      bd.classList.toggle('hidden', !open);
-    }
-
     function renderCurrentPage() {
-      const map = {
-        overview: renderOverview, chapters: renderChapters, characters: renderCharacters,
-        relationships: renderRelationships, timeline: renderTimeline, locations: renderLocations,
-        rules: renderRules, plots: renderPlots,
-        settings: () => {
-          const el = document.getElementById('apiKeyInput');
-          if (el) el.value = getApiKey();
-        },
-      };
-      map[currentPage]?.();
+      getActiveNovel();
+      switch (currentPage) {
+        case 'overview':
+          if (typeof renderOverview === 'function') renderOverview();
+          break;
+        case 'chapters':
+          if (typeof renderChapters === 'function') renderChapters();
+          break;
+        case 'characters':
+          if (typeof renderCharacters === 'function') renderCharacters();
+          break;
+        case 'relationships':
+          if (typeof renderRelationships === 'function') renderRelationships();
+          break;
+        case 'timeline':
+          if (typeof renderTimeline === 'function') renderTimeline();
+          break;
+        case 'locations':
+          if (typeof renderLocations === 'function') renderLocations();
+          break;
+        case 'rules':
+          if (typeof renderRules === 'function') renderRules();
+          break;
+        case 'plots':
+          if (typeof renderPlots === 'function') renderPlots();
+          break;
+        case 'settings': {
+          const apiInput = document.getElementById('apiKeyInput');
+          if (apiInput) apiInput.value = getApiKey();
+          break;
+        }
+      }
     }
 
     function updateStatsAndBadges() {
-      const totalWords = state.chapters.reduce((sum, c) => sum + countWordsThai(c.content), 0);
-      const openPlots = state.plots.filter(p => p.status !== 'คลี่คลายแล้ว').length;
-      document.getElementById('statWords').textContent = totalWords.toLocaleString('th-TH');
-      document.getElementById('statChapters').textContent = state.chapters.length;
-      document.getElementById('statCharacters').textContent = state.characters.length;
-      document.getElementById('statOpenPlots').textContent = openPlots;
-      document.getElementById('sidebarWordCount').textContent = totalWords.toLocaleString('th-TH') + ' คำ';
-      document.getElementById('sidebarNovelTitle').textContent = state.overview.title || 'ยังไม่ได้ตั้งชื่อเรื่อง';
-      document.getElementById('badgeChapters').textContent = state.chapters.length;
-      document.getElementById('badgeCharacters').textContent = state.characters.length;
-      document.getElementById('badgeRelationships').textContent = state.relationships.length;
-      document.getElementById('badgeTimeline').textContent = state.timeline.length;
-      document.getElementById('badgeLocations').textContent = state.locations.length;
-      document.getElementById('badgeRules').textContent = state.rules.length;
-      document.getElementById('badgePlots').textContent = state.plots.length;
+      getActiveNovel();
+      const chapters = state.chapters || [];
+      const plots = state.plots || [];
+      const totalWords = chapters.reduce((sum, c) => sum + countWordsThai(c.content), 0);
+      const openPlots = plots.filter(p => p.status !== 'คลี่คลายแล้ว').length;
+
+      const setText = (id, val) => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = val;
+      };
+
+      setText('statWords', totalWords.toLocaleString('th-TH'));
+      setText('statChapters', chapters.length);
+      setText('statCharacters', (state.characters || []).length);
+      setText('statOpenPlots', openPlots);
+
+      setText('sidebarWordCount', totalWords.toLocaleString('th-TH') + ' คำ');
+      setText('sidebarNovelTitle', state.overview?.title || 'ยังไม่ได้ตั้งชื่อเรื่อง');
+
+      setText('badgeChapters', chapters.length);
+      setText('badgeCharacters', (state.characters || []).length);
+      setText('badgeRelationships', (state.relationships || []).length);
+      setText('badgeTimeline', (state.timeline || []).length);
+      setText('badgeLocations', (state.locations || []).length);
+      setText('badgeRules', (state.rules || []).length);
+      setText('badgePlots', plots.length);
     }
 
+    window.addEventListener('DOMContentLoaded', () => {
+      updateApiKeyIndicator();
+      renderNovelSelector();
+      updateStatsAndBadges();
+      navigate('overview');
+    });
+
+    // =========================================================================
+    // ฟังก์ชันจัดการหน้า ภาพรวมเรื่อง และ รายบท
+    // =========================================================================
     function renderOverview() {
-      ['title', 'status', 'genre', 'tags', 'author', 'tagline', 'notes'].forEach(k => {
-        const el = document.getElementById('overview' + k[0].toUpperCase() + k.slice(1));
-        if (el) el.value = state.overview[k] || '';
-      });
+      getActiveNovel();
+      const ov = state.overview || {};
+      const setVal = (id, v) => {
+        const el = document.getElementById(id);
+        if (el) el.value = v || '';
+      };
+      setVal('overviewTitle', ov.title);
+      setVal('overviewStatus', ov.status);
+      setVal('overviewGenre', ov.genre);
+      setVal('overviewAuthor', ov.author);
+      setVal('overviewTags', ov.tags);
+      setVal('overviewTagline', ov.tagline);
+      setVal('overviewNotes', ov.notes);
       renderOverviewTagChips();
       updateStatsAndBadges();
     }
 
-    function renderOverviewTagChips() {
-      const box = document.getElementById('overviewTagChips');
-      if (!box) return;
-      const selected = (state.overview.tags || '').split(',').map(t => t.trim()).filter(Boolean);
-      box.innerHTML = PRESET_TAGS.map(tag => {
-        const active = selected.includes(tag);
-        return `<button type="button" onclick="toggleOverviewTag('${tag}')" class="px-2.5 py-1 rounded-full text-xs border transition ${active ? 't-accent' : 't-bg t-muted hover:opacity-80'}">${active ? '✓ ' : '+ '}${escapeHtml(tag)}</button>`;
-      }).join('');
-    }
-
-    function toggleOverviewTag(tag) {
-      const list = (state.overview.tags || '').split(',').map(t => t.trim()).filter(Boolean);
-      const idx = list.indexOf(tag);
-      if (idx >= 0) list.splice(idx, 1);
-      else list.push(tag);
-      state.overview.tags = list.join(', ');
-      const input = document.getElementById('overviewTags');
-      if (input) input.value = state.overview.tags;
-      saveState();
-      renderOverviewTagChips();
-    }
-
     function updateOverview() {
+      getActiveNovel();
       state.overview = {
-        title: document.getElementById('overviewTitle').value,
-        status: document.getElementById('overviewStatus').value,
-        genre: document.getElementById('overviewGenre').value,
-        tags: document.getElementById('overviewTags').value,
-        author: document.getElementById('overviewAuthor').value,
-        tagline: document.getElementById('overviewTagline').value,
-        notes: document.getElementById('overviewNotes').value,
+        title: document.getElementById('overviewTitle')?.value || '',
+        status: document.getElementById('overviewStatus')?.value || '',
+        genre: document.getElementById('overviewGenre')?.value || '',
+        tags: document.getElementById('overviewTags')?.value || '',
+        author: document.getElementById('overviewAuthor')?.value || '',
+        tagline: document.getElementById('overviewTagline')?.value || '',
+        notes: document.getElementById('overviewNotes')?.value || '',
       };
       saveState();
     }
 
+    const PRESET_TAGS = [
+      'แฟนตาซี', 'โรแมนติก', 'ดราม่า', 'สืบสวน', 'ลึกลับ', 'สยองขวัญ',
+      'แอ็กชัน', 'ผจญภัย', 'ไซไฟ', 'ย้อนยุค', 'พีเรียด', 'เกิดใหม่',
+      'ต่างโลก', 'ทะลุมิติ', 'เกิดใหม่ในร่างเด็ก', 'คนจิ๋ว', 'ย่อส่วน',
+      'สโลว์ไลฟ์', 'ระบบ/เกม', 'อบอุ่นหัวใจ', 'ขมแต่ดี', 'หักมุม',
+      'ชิงไหวชิงพริบ', 'การเมือง', 'มิตรภาพ', 'ศัตรูสู่คนรัก', 'คอมเมดี'
+    ];
+
+    function renderOverviewTagChips() {
+      const container = document.getElementById('overviewTagChips');
+      if (!container) return;
+      const input = document.getElementById('overviewTags');
+      const current = (input?.value || '')
+        .split(',')
+        .map(s => s.trim())
+        .filter(Boolean);
+
+      container.innerHTML = PRESET_TAGS.map(tag => {
+        const active = current.includes(tag);
+        return `
+          <button type="button" onclick="toggleOverviewTag('${escapeAttr(tag)}')" class="px-2.5 py-1 rounded-full text-xs border transition ${active ? 't-accent border-transparent' : 't-bg t-muted'}">
+            ${escapeHtml(tag)}
+          </button>
+        `;
+      }).join('');
+    }
+
+    function toggleOverviewTag(tag) {
+      const input = document.getElementById('overviewTags');
+      if (!input) return;
+      const list = (input.value || '')
+        .split(',')
+        .map(s => s.trim())
+        .filter(Boolean);
+      const idx = list.indexOf(tag);
+      if (idx >= 0) list.splice(idx, 1);
+      else list.push(tag);
+      input.value = list.join(', ');
+      updateOverview();
+      renderOverviewTagChips();
+    }
+
     function createChapter() {
-      const chap = { id: uid(), number: state.chapters.length + 1, title: '', summary: '', content: '', characterIds: [] };
+      getActiveNovel();
+      state.chapters = state.chapters || [];
+      const chap = {
+        id: uid(),
+        number: state.chapters.length + 1,
+        title: '',
+        summary: '',
+        content: '',
+        characterIds: [],
+      };
       state.chapters.push(chap);
       currentChapterId = chap.id;
       saveState();
       renderChapters();
     }
 
+    function selectChapter(id) {
+      currentChapterId = id;
+      document.getElementById('spellCheckBox')?.classList.add('hidden');
+      renderChapters();
+    }
+
+    function saveCurrentChapter() {
+      getActiveNovel();
+      const chap = (state.chapters || []).find(c => c.id === currentChapterId);
+      if (!chap) return;
+      chap.number = parseInt(document.getElementById('chapNumber')?.value, 10) || 1;
+      chap.title = document.getElementById('chapTitle')?.value || '';
+      chap.summary = document.getElementById('chapSummary')?.value || '';
+      chap.content = document.getElementById('chapContent')?.value || '';
+      const wcEl = document.getElementById('chapWordCount');
+      if (wcEl) wcEl.textContent = countWordsThai(chap.content).toLocaleString('th-TH') + ' คำ';
+      saveState();
+    }
+
+    function toggleChapterCharacter(charId) {
+      getActiveNovel();
+      const chap = (state.chapters || []).find(c => c.id === currentChapterId);
+      if (!chap) return;
+      chap.characterIds = chap.characterIds || [];
+      const idx = chap.characterIds.indexOf(charId);
+      if (idx >= 0) chap.characterIds.splice(idx, 1);
+      else chap.characterIds.push(charId);
+      saveState();
+      renderChapters();
+    }
+
+    function deleteCurrentChapter() {
+      getActiveNovel();
+      if (!currentChapterId) return;
+      state.chapters = (state.chapters || []).filter(c => c.id !== currentChapterId);
+      currentChapterId = state.chapters[0]?.id || null;
+      saveState();
+      renderChapters();
+      showToast('ลบบทเรียบร้อยแล้ว');
+    }
+
     function renderChapters() {
+      getActiveNovel();
       const q = (document.getElementById('chapterSearch')?.value || '').trim().toLowerCase();
       const listEl = document.getElementById('chapterList');
-      const filtered = state.chapters.slice().sort((a, b) => (a.number || 0) - (b.number || 0))
+      const chapters = state.chapters || [];
+      const filtered = chapters
+        .slice()
+        .sort((a, b) => (a.number || 0) - (b.number || 0))
         .filter(c => !q || (c.title || '').toLowerCase().includes(q) || (c.content || '').toLowerCase().includes(q));
 
-      listEl.innerHTML = filtered.length ? filtered.map(c => `
-        <button onclick="selectChapter('${c.id}')" class="w-full text-left px-3.5 py-2.5 rounded-xl transition ${c.id === currentChapterId ? 't-accent' : 'hover:opacity-80'}">
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-xs font-bold truncate">บทที่ ${c.number || '-'} ${c.title ? '· ' + escapeHtml(c.title) : '(ยังไม่ตั้งชื่อ)'}</span>
-            <span class="text-[11px] opacity-80 shrink-0">${countWordsThai(c.content)} คำ</span>
-          </div>
-        </button>
-      `).join('') : '<p class="text-xs t-muted text-center py-8">ไม่มีรายการบท</p>';
+      if (listEl) {
+        if (!filtered.length) {
+          listEl.innerHTML = '<p class="text-xs t-muted text-center py-8">ไม่มีรายการบท</p>';
+        } else {
+          listEl.innerHTML = filtered.map(c => {
+            const active = c.id === currentChapterId;
+            const wc = countWordsThai(c.content);
+            return `
+              <button type="button" onclick="selectChapter('${c.id}')" class="w-full text-left px-3.5 py-2.5 rounded-xl transition ${active ? 't-accent' : 'hover:opacity-80'}">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-xs font-bold truncate">บทที่ ${c.number || '-'} ${c.title ? '· ' + escapeHtml(c.title) : '(ยังไม่ตั้งชื่อ)'}</span>
+                  <span class="text-[11px] opacity-80 shrink-0">${wc} คำ</span>
+                </div>
+              </button>
+            `;
+          }).join('');
+        }
+      }
 
-      if (!currentChapterId && state.chapters.length) currentChapterId = state.chapters[0].id;
-      const chap = state.chapters.find(c => c.id === currentChapterId);
-      document.getElementById('chapterEmptyState').classList.toggle('hidden', Boolean(chap));
-      document.getElementById('chapterForm').classList.toggle('hidden', !chap);
-      if (!chap) return;
+      if (!currentChapterId && chapters.length) {
+        currentChapterId = chapters[0].id;
+      }
+
+      const chap = chapters.find(c => c.id === currentChapterId);
+      const emptyEl = document.getElementById('chapterEmptyState');
+      const formEl = document.getElementById('chapterForm');
+      if (!chap) {
+        emptyEl?.classList.remove('hidden');
+        formEl?.classList.add('hidden');
+        return;
+      }
+
+      emptyEl?.classList.add('hidden');
+      formEl?.classList.remove('hidden');
 
       document.getElementById('chapNumber').value = chap.number ?? '';
       document.getElementById('chapTitle').value = chap.title ?? '';
@@ -1044,88 +1148,139 @@
       document.getElementById('chapWordCount').textContent = countWordsThai(chap.content).toLocaleString('th-TH') + ' คำ';
 
       const chipsEl = document.getElementById('chapCharacterChips');
-      chipsEl.innerHTML = state.characters.length ? state.characters.map(ch => {
-        const selected = (chap.characterIds || []).includes(ch.id);
-        return `<button type="button" onclick="toggleChapterCharacter('${ch.id}')" class="px-3 py-1 rounded-full text-xs border transition ${selected ? 't-accent' : 't-bg'}">${escapeHtml(ch.nickname || ch.fullName || 'ไม่ระบุชื่อ')}</button>`;
-      }).join('') : '<span class="text-xs t-muted">ยังไม่มีตัวละครในคลัง</span>';
-    }
-
-    function selectChapter(id) { currentChapterId = id; document.getElementById('spellCheckBox').classList.add('hidden'); renderChapters(); }
-    function saveCurrentChapter() {
-      const chap = state.chapters.find(c => c.id === currentChapterId);
-      if (!chap) return;
-      chap.number = parseInt(document.getElementById('chapNumber').value, 10) || 1;
-      chap.title = document.getElementById('chapTitle').value;
-      chap.summary = document.getElementById('chapSummary').value;
-      chap.content = document.getElementById('chapContent').value;
-      document.getElementById('chapWordCount').textContent = countWordsThai(chap.content).toLocaleString('th-TH') + ' คำ';
-      saveState();
-    }
-    function toggleChapterCharacter(charId) {
-      const chap = state.chapters.find(c => c.id === currentChapterId);
-      if (!chap) return;
-      chap.characterIds = chap.characterIds || [];
-      const i = chap.characterIds.indexOf(charId);
-      if (i >= 0) chap.characterIds.splice(i, 1); else chap.characterIds.push(charId);
-      saveState(); renderChapters();
-    }
-    function deleteCurrentChapter() {
-      state.chapters = state.chapters.filter(c => c.id !== currentChapterId);
-      currentChapterId = state.chapters[0]?.id || null;
-      saveState(); renderChapters(); showToast('ลบบทเรียบร้อยแล้ว');
+      const chars = state.characters || [];
+      if (chipsEl) {
+        if (!chars.length) {
+          chipsEl.innerHTML = '<span class="text-xs t-muted">ยังไม่มีตัวละครในคลัง</span>';
+        } else {
+          chipsEl.innerHTML = chars.map(ch => {
+            const selected = (chap.characterIds || []).includes(ch.id);
+            const label = ch.nickname || ch.fullName || 'ไม่ระบุชื่อ';
+            return `
+              <button type="button" onclick="toggleChapterCharacter('${ch.id}')" class="px-3 py-1 rounded-full text-xs border transition ${selected ? 't-accent border-transparent' : 't-bg t-muted'}">
+                ${escapeHtml(label)}
+              </button>
+            `;
+          }).join('');
+        }
+      }
     }
 
     function runThaiSpellCheck() {
-      const text = document.getElementById('chapContent').value || '';
+      const text = document.getElementById('chapContent')?.value || '';
       const issues = [];
-      if (!text.trim()) issues.push('ยังไม่มีข้อความในต้นฉบับให้ตรวจสอบ');
-      else {
-        const dup = [...text.matchAll(/([\u0E00-\u0E7FA-Za-z]{2,})\s+\1/g)];
-        if (dup.length) issues.push(`พบคำซ้ำติดกัน: ${dup.slice(0, 5).map(m => `"${m[0]}"`).join(', ')}`);
+      if (!text.trim()) {
+        issues.push('ยังไม่มีข้อความในต้นฉบับให้ตรวจสอบ');
+      } else {
+        const dupMatches = [...text.matchAll(/([\u0E00-\u0E7FA-Za-z]{2,})\s+\1/g)];
+        if (dupMatches.length) issues.push(`พบคำซ้ำติดกัน: ${dupMatches.slice(0, 5).map(m => `"${m[0]}"`).join(', ')}`);
         if (/ {2,}/.test(text)) issues.push('พบช่องว่างเกิน 1 เคาะในบางบรรทัด');
         if (/[\u0E48-\u0E4B]{2,}/.test(text)) issues.push('พบวรรณยุกต์ซ้อนกันผิดปกติ');
-        [['คะ่', 'ค่ะ'], ['นะค่ะ', 'นะคะ'], ['รึเปล่า', 'หรือเปล่า'], ['อนุญาติ', 'อนุญาต'], ['สังเกตุ', 'สังเกต'], ['ปฎิบัติ', 'ปฏิบัติ'], ['กฏ', 'กฎ'], ['เหตูการณ์', 'เหตุการณ์']]
-          .forEach(([w, r]) => { if (text.includes(w)) issues.push(`คำที่มักเขียนคลาดเคลื่อน: "${w}" → แนะนำ "${r}"`); });
+        const commonTypos = [
+          ['คะ่', 'ค่ะ'], ['นะค่ะ', 'นะคะ'], ['รึเปล่า', 'หรือเปล่า'],
+          ['อนุญาติ', 'อนุญาต'], ['สังเกตุ', 'สังเกต'], ['ปฎิบัติ', 'ปฏิบัติ'],
+          ['กฏ', 'กฎ'], ['เหตูการณ์', 'เหตุการณ์'],
+        ];
+        commonTypos.forEach(([wrong, right]) => {
+          if (text.includes(wrong)) issues.push(`คำที่มักเขียนคลาดเคลื่อน: "${wrong}" → แนะนำ "${right}"`);
+        });
         if (!issues.length) issues.push('✅ ไม่พบข้อผิดพลาดเบื้องต้นจากกฎตรวจสอบ');
       }
-      document.getElementById('spellCheckList').innerHTML = issues.map(i => `<li>• ${escapeHtml(i)}</li>`).join('');
-      document.getElementById('spellCheckBox').classList.remove('hidden');
+      const box = document.getElementById('spellCheckBox');
+      const list = document.getElementById('spellCheckList');
+      if (list && box) {
+        list.innerHTML = issues.map(i => `<li>• ${escapeHtml(i)}</li>`).join('');
+        box.classList.remove('hidden');
+      }
     }
 
-    function renderCharacters() {
-      const q = (document.getElementById('characterSearch')?.value || '').trim().toLowerCase();
-      const grid = document.getElementById('characterGrid');
-      const list = state.characters.filter(ch => !q || [ch.nickname, ch.fullName, ch.role, ch.traits, ch.personality, ch.bio].some(v => (v || '').toLowerCase().includes(q)));
-      if (!list.length) {
-        grid.innerHTML = '<div class="col-span-full t-surface border rounded-2xl p-10 text-center text-sm t-muted">ยังไม่มีตัวละครในคลัง</div>';
+    function exportChapterToGoogleDocs() {
+      getActiveNovel();
+      const chap = (state.chapters || []).find(c => c.id === currentChapterId);
+      if (!chap) {
+        showToast('กรุณาเลือกบทก่อนส่งไป Google Docs');
         return;
       }
+      const payload = [
+        `เรื่อง: ${state.overview?.title || 'ยังไม่ได้ตั้งชื่อเรื่อง'}`,
+        `บทที่ ${chap.number || ''}: ${chap.title || ''}`,
+        chap.summary ? `สรุปย่อ: ${chap.summary}` : '',
+        '',
+        chap.content || '',
+      ].filter(Boolean).join('\n');
+
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = payload;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch (_) {}
+
+      openModal('📄 ส่งไป Google Docs', `
+        <p class="text-xs t-muted">คัดลอกเนื้อหาบทนี้ลงคลิปบอร์ดให้แล้ว กดเปิดเอกสารใหม่แล้ววาง (Ctrl+V / Cmd+V) ได้ทันที</p>
+        <div class="flex flex-wrap gap-2 pt-2">
+          <a href="https://docs.new" target="_blank" rel="noopener" class="px-4 py-2 rounded-xl t-accent text-xs font-medium">เปิด Google Docs ใหม่</a>
+          <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl t-surface-2 border text-xs">ปิด</button>
+        </div>
+      `);
+    }
+
+    // =========================================================================
+    // คลังตัวละคร + AI สร้างภาพตัวละครจริง (Gemini Image API)
+    // =========================================================================
+    function renderCharacters() {
+      getActiveNovel();
+      const q = (document.getElementById('characterSearch')?.value || '').trim().toLowerCase();
+      const grid = document.getElementById('characterGrid');
+      if (!grid) return;
+      const list = (state.characters || []).filter(ch => {
+        if (!q) return true;
+        return [ch.nickname, ch.fullName, ch.role, ch.traits, ch.personality, ch.bio]
+          .some(v => (v || '').toLowerCase().includes(q));
+      });
+
+      if (!list.length) {
+        grid.innerHTML = '<div class="col-span-full t-surface border rounded-2xl p-10 text-center text-sm t-muted">ยังไม่มีตัวละครในคลัง กดปุ่ม + เพิ่มตัวละคร หรือใช้ AI สร้างตัวละคร</div>';
+        return;
+      }
+
       grid.innerHTML = list.map(ch => `
         <div class="t-surface border rounded-2xl p-4 flex flex-col gap-3">
           <div class="flex items-start gap-3">
-            ${ch.image ? `<img src="${ch.image}" alt="" class="w-16 h-16 rounded-xl object-cover border shrink-0" style="border-color: var(--border);" />`
-              : `<div class="w-16 h-16 rounded-xl t-surface-2 border flex items-center justify-center text-xl shrink-0">🧑</div>`}
+            ${ch.image
+              ? `<img src="${escapeAttr(ch.image)}" alt="${escapeAttr(ch.nickname || ch.fullName || 'ตัวละคร')}" class="w-16 h-16 rounded-xl object-cover border shrink-0" />`
+              : `<div class="w-16 h-16 rounded-xl t-surface-2 border flex items-center justify-center text-xl t-muted shrink-0">🧑</div>`
+            }
             <div class="min-w-0 flex-1">
               <h4 class="font-bold truncate">${escapeHtml(ch.nickname || ch.fullName || 'ไม่ระบุชื่อ')}</h4>
               <p class="text-xs t-muted truncate">${escapeHtml(ch.fullName || '')}</p>
               <div class="flex flex-wrap gap-1.5 mt-1">
                 ${ch.role ? `<span class="text-[11px] px-2 py-0.5 rounded-full t-accent-soft border">${escapeHtml(ch.role)}</span>` : ''}
                 ${ch.age ? `<span class="text-[11px] px-2 py-0.5 rounded-full t-surface-2 t-muted">อายุ ${escapeHtml(ch.age)}</span>` : ''}
+                ${ch.height ? `<span class="text-[11px] px-2 py-0.5 rounded-full t-surface-2 t-muted">${escapeHtml(ch.height)}</span>` : ''}
               </div>
             </div>
           </div>
           ${ch.traits ? `<p class="text-xs"><span class="font-semibold t-muted">ลักษณะเด่น:</span> ${escapeHtml(ch.traits)}</p>` : ''}
+          ${ch.marks ? `<p class="text-xs"><span class="font-semibold t-muted">รอยสัก/สัญลักษณ์:</span> ${escapeHtml(ch.marks)}</p>` : ''}
           ${ch.personality ? `<p class="text-xs"><span class="font-semibold t-muted">นิสัย:</span> ${escapeHtml(ch.personality)}</p>` : ''}
           <div class="flex justify-end gap-2 pt-2 border-t" style="border-color: var(--border);">
-            <button onclick="openCharacterModal('${ch.id}')" class="px-3 py-1 rounded-lg text-xs t-surface-2 border">แก้ไข</button>
-            <button onclick="deleteItem('characters', '${ch.id}', renderCharacters)" class="px-3 py-1 rounded-lg text-xs t-danger border">ลบ</button>
+            <button type="button" onclick="openCharacterModal('${ch.id}')" class="px-3 py-1 rounded-lg text-xs t-surface-2 border">แก้ไข</button>
+            <button type="button" onclick="deleteItem('characters', '${ch.id}', renderCharacters)" class="px-3 py-1 rounded-lg text-xs t-danger border">ลบ</button>
           </div>
         </div>
       `).join('');
     }
 
     function openCharacterModal(id = null) {
-      const ch = id ? state.characters.find(c => c.id === id) : { id: uid(), nickname: '', fullName: '', role: '', age: '', height: '', traits: '', marks: '', personality: '', bio: '', image: '' };
+      getActiveNovel();
+      state.characters = state.characters || [];
+      const ch = id
+        ? state.characters.find(c => c.id === id) || { id: uid(), nickname: '', fullName: '', role: '', age: '', height: '', traits: '', marks: '', personality: '', bio: '', image: '' }
+        : { id: uid(), nickname: '', fullName: '', role: '', age: '', height: '', traits: '', marks: '', personality: '', bio: '', image: '' };
+
       openModal(id ? 'แก้ไขตัวละคร' : 'เพิ่มตัวละคร', `
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div><label class="text-xs t-muted">ชื่อเล่น</label><input id="m_nickname" value="${escapeAttr(ch.nickname)}" class="w-full px-3 py-2 rounded-xl t-bg border text-sm" /></div>
@@ -1145,16 +1300,16 @@
             <label class="text-xs font-semibold">รูปภาพตัวละคร</label>
             <div class="flex gap-2">
               <label class="px-2.5 py-1 rounded-lg t-surface border text-xs cursor-pointer">อัปโหลดรูป<input type="file" accept="image/*" onchange="handleCharImageUpload(event)" class="hidden" /></label>
-              <button type="button" onclick="generateCharacterPortrait()" class="px-2.5 py-1 rounded-lg t-accent text-xs">✨ AI สร้างภาพตัวละคร</button>
+              <button type="button" id="btnGenPortrait" onclick="generateCharacterPortrait()" class="px-2.5 py-1 rounded-lg t-accent text-xs">✨ AI สร้างภาพตัวละคร</button>
             </div>
           </div>
-          <input id="m_imgPrompt" value="${escapeAttr(ch.traits || ch.nickname || '')}" placeholder="พรอมป์ตสำหรับสร้างภาพตัวละคร..." class="w-full px-3 py-1.5 rounded-lg t-surface border text-xs" />
+          <input id="m_imgPrompt" value="${escapeAttr(ch.traits || ch.nickname || '')}" placeholder="พรอมป์ตสำหรับสร้างภาพตัวละคร..." class="w-full px-3 py-1.5 rounded-lg t-bg border text-xs" />
           <input id="m_image" type="hidden" value="${escapeAttr(ch.image)}" />
-          <div id="m_imagePreview" class="text-xs t-muted">${ch.image ? `<img src="${ch.image}" class="w-24 h-24 rounded-xl object-cover border" />` : 'ยังไม่มีรูปภาพ'}</div>
+          <div id="m_imagePreview" class="text-xs t-muted">${ch.image ? `<img src="${escapeAttr(ch.image)}" class="w-24 h-24 rounded-xl object-cover border" />` : 'ยังไม่มีรูปภาพ'}</div>
         </div>
         <div class="flex justify-end gap-2 pt-2">
-          <button onclick="closeModal()" class="px-4 py-2 rounded-xl t-surface-2 text-sm">ยกเลิก</button>
-          <button onclick="saveCharacterModal('${ch.id}', ${Boolean(id)})" class="px-4 py-2 rounded-xl t-accent text-sm font-medium">บันทึก</button>
+          <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl t-surface-2 border text-sm">ยกเลิก</button>
+          <button type="button" onclick="saveCharacterModal('${ch.id}', ${Boolean(id)})" class="px-4 py-2 rounded-xl t-accent text-sm font-medium">บันทึก</button>
         </div>
       `);
     }
@@ -1162,115 +1317,500 @@
     function handleCharImageUpload(e) {
       const file = e.target.files?.[0];
       if (!file) return;
-      const r = new FileReader();
-      r.onload = () => {
-        document.getElementById('m_image').value = r.result;
-        document.getElementById('m_imagePreview').innerHTML = `<img src="${r.result}" class="w-24 h-24 rounded-xl object-cover border" />`;
+      const reader = new FileReader();
+      reader.onload = () => {
+        document.getElementById('m_image').value = reader.result;
+        document.getElementById('m_imagePreview').innerHTML = `<img src="${escapeAttr(reader.result)}" class="w-24 h-24 rounded-xl object-cover border" />`;
       };
-      r.readAsDataURL(file);
+      reader.readAsDataURL(file);
     }
 
     function saveCharacterModal(id, isEdit) {
+      getActiveNovel();
+      state.characters = state.characters || [];
       const data = {
         id,
-        nickname: document.getElementById('m_nickname').value.trim(),
-        fullName: document.getElementById('m_fullName').value.trim(),
-        role: document.getElementById('m_role').value.trim(),
-        age: document.getElementById('m_age').value.trim(),
-        height: document.getElementById('m_height').value.trim(),
-        traits: document.getElementById('m_traits').value.trim(),
-        marks: document.getElementById('m_marks').value.trim(),
-        personality: document.getElementById('m_personality').value.trim(),
-        bio: document.getElementById('m_bio').value.trim(),
-        image: document.getElementById('m_image').value,
+        nickname: document.getElementById('m_nickname')?.value.trim() || '',
+        fullName: document.getElementById('m_fullName')?.value.trim() || '',
+        role: document.getElementById('m_role')?.value.trim() || '',
+        age: document.getElementById('m_age')?.value.trim() || '',
+        height: document.getElementById('m_height')?.value.trim() || '',
+        traits: document.getElementById('m_traits')?.value.trim() || '',
+        marks: document.getElementById('m_marks')?.value.trim() || '',
+        personality: document.getElementById('m_personality')?.value.trim() || '',
+        bio: document.getElementById('m_bio')?.value.trim() || '',
+        image: document.getElementById('m_image')?.value || '',
       };
       if (isEdit) {
-        const i = state.characters.findIndex(c => c.id === id);
-        if (i >= 0) state.characters[i] = data;
-      } else state.characters.push(data);
-      saveState(); closeModal(); renderCharacters(); showToast('บันทึกตัวละครแล้ว');
+        const idx = state.characters.findIndex(c => c.id === id);
+        if (idx >= 0) state.characters[idx] = data;
+      } else {
+        state.characters.push(data);
+      }
+      saveState();
+      closeModal();
+      renderCharacters();
+      showToast('บันทึกตัวละครแล้ว');
     }
 
-    function renderRelationships() {
-      const listEl = document.getElementById('relationshipList');
-      const nameOf = id => { const c = state.characters.find(x => x.id === id); return c ? (c.nickname || c.fullName || 'ไม่ระบุชื่อ') : 'ไม่ระบุ'; };
-      listEl.innerHTML = state.relationships.length ? state.relationships.map(r => `
-        <div class="t-surface border rounded-2xl p-4 flex items-start justify-between gap-3">
-          <div class="space-y-1">
-            <p class="text-sm font-bold">${escapeHtml(nameOf(r.charA))} <span style="color: var(--accent);">⇄</span> ${escapeHtml(nameOf(r.charB))}</p>
-            <div class="flex flex-wrap gap-1.5">
-              ${r.type ? `<span class="text-xs px-2 py-0.5 rounded-full t-surface-2">${escapeHtml(r.type)}</span>` : ''}
-              ${r.level ? `<span class="text-xs px-2 py-0.5 rounded-full t-accent-soft border">${escapeHtml(r.level)}</span>` : ''}
-            </div>
-            ${r.note ? `<p class="text-xs t-muted">${escapeHtml(r.note)}</p>` : ''}
-          </div>
-          <div class="flex gap-1.5 shrink-0">
-            <button onclick="openRelationshipModal('${r.id}')" class="px-2.5 py-1 rounded-lg text-xs t-surface-2 border">แก้ไข</button>
-            <button onclick="deleteItem('relationships', '${r.id}', renderRelationships)" class="px-2.5 py-1 rounded-lg text-xs t-danger border">ลบ</button>
-          </div>
-        </div>
-      `).join('') : '<div class="col-span-full t-surface border rounded-2xl p-8 text-center text-sm t-muted">ยังไม่มีข้อมูลความสัมพันธ์</div>';
-      renderRelationshipSvg();
-    }
+    async function generateCharacterPortrait() {
+      const btn = document.getElementById('btnGenPortrait');
+      const preview = document.getElementById('m_imagePreview');
+      const imgInput = document.getElementById('m_image');
+      const nickname = document.getElementById('m_nickname')?.value.trim() || '';
+      const role = document.getElementById('m_role')?.value.trim() || '';
+      const traits = document.getElementById('m_traits')?.value.trim() || '';
+      const marks = document.getElementById('m_marks')?.value.trim() || '';
+      const customPrompt = document.getElementById('m_imgPrompt')?.value.trim() || '';
 
-    function renderRelationshipSvg() {
-      const svg = document.getElementById('relationshipSvg');
-      if (!svg) return;
-      const chars = state.characters;
-      if (!chars.length) {
-        svg.innerHTML = '<text x="400" y="170" text-anchor="middle" fill="currentColor" font-size="14" opacity="0.6">เพิ่มตัวละครในคลังเพื่อดูแผนภาพความสัมพันธ์</text>';
+      const prompt = [
+        'Character portrait illustration for a Thai novel, clean composition, upper body, expressive lighting.',
+        customPrompt ? `Description: ${customPrompt}.` : '',
+        nickname ? `Name: ${nickname}.` : '',
+        role ? `Role: ${role}.` : '',
+        traits ? `Appearance: ${traits}.` : '',
+        marks ? `Marks/accessories: ${marks}.` : '',
+      ].filter(Boolean).join(' ');
+
+      const apiKey = getApiKey();
+      if (!apiKey) {
+        showToast('ยังไม่ได้ใส่ Gemini API Key — ใช้ภาพพอร์ตเทรตสำรองแทน');
+        renderCanvasPortraitFallback(prompt, imgInput, preview);
         return;
       }
+
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'กำลังสร้าง...';
+      }
+      if (preview) preview.textContent = 'กำลังสร้างภาพตัวละครด้วย AI...';
+
+      const delays = [800, 1600, 3200];
+      let dataUrl = '';
+
+      for (let attempt = 0; attempt <= delays.length; attempt++) {
+        try {
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-image:generateContent?key=${encodeURIComponent(apiKey)}`;
+          const res = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: prompt }] }],
+              generationConfig: { responseModalities: ['IMAGE'] },
+            }),
+          });
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          const json = await res.json();
+          const parts = json.candidates?.[0]?.content?.parts || [];
+          const inline = parts.find(p => p.inlineData?.data)?.inlineData;
+          if (inline?.data) {
+            const mime = inline.mimeType || 'image/png';
+            dataUrl = `data:${mime};base64,${inline.data}`;
+            break;
+          }
+          throw new Error('No image returned');
+        } catch (err) {
+          if (attempt === delays.length) {
+            console.warn('Gemini Image API failed:', err);
+          } else {
+            await new Promise(r => setTimeout(r, delays[attempt]));
+          }
+        }
+      }
+
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = '✨ AI สร้างภาพตัวละคร';
+      }
+
+      if (dataUrl) {
+        if (imgInput) imgInput.value = dataUrl;
+        if (preview) preview.innerHTML = `<img src="${escapeAttr(dataUrl)}" class="w-24 h-24 rounded-xl object-cover border" />`;
+        showToast('สร้างภาพตัวละครด้วย AI สำเร็จ');
+      } else {
+        showToast('เรียก AI ไม่สำเร็จ — ใช้ภาพพอร์ตเทรตสำรองแทน');
+        renderCanvasPortraitFallback(prompt, imgInput, preview);
+      }
+    }
+
+    function renderCanvasPortraitFallback(promptText, imgInput, preview) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 320;
+      canvas.height = 320;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      const grad = ctx.createLinearGradient(0, 0, 320, 320);
+      grad.addColorStop(0, '#EFE6D8');
+      grad.addColorStop(1, '#D6C2A8');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 320, 320);
+
+      ctx.strokeStyle = '#8B5E3C';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(16, 16, 288, 288);
+
+      ctx.fillStyle = '#5E4634';
+      ctx.beginPath();
+      ctx.arc(160, 122, 46, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.ellipse(160, 245, 78, 56, 0, Math.PI, 0);
+      ctx.fill();
+
+      ctx.fillStyle = '#2C2621';
+      ctx.font = 'bold 14px "Noto Sans Thai", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('พอร์ตเทรต (โหมดสำรอง)', 160, 272);
+      ctx.font = '12px "Noto Sans Thai", sans-serif';
+      ctx.fillText(String(promptText || '').slice(0, 34), 160, 292);
+
+      const dataUrl = canvas.toDataURL('image/png');
+      if (imgInput) imgInput.value = dataUrl;
+      if (preview) preview.innerHTML = `<img src="${escapeAttr(dataUrl)}" class="w-24 h-24 rounded-xl object-cover border" />`;
+    }
+
+    // =========================================================================
+    // AI สร้างตัวละคร & AI ช่วยแต่งต่อ
+    // =========================================================================
+    async function callGeminiText(prompt, systemInstruction = '') {
+      const apiKey = getApiKey();
+      if (!apiKey) return null;
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const payload = {
+        contents: [{ parts: [{ text: prompt }] }],
+        ...(systemInstruction ? { systemInstruction: { parts: [{ text: systemInstruction }] } } : {}),
+      };
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) throw new Error('Gemini API error');
+      const json = await res.json();
+      return json.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    }
+
+    function openAiCharacterModal() {
+      openModal('✨ AI สร้างตัวละคร', `
+        <div>
+          <label class="text-xs t-muted">คอนเซปต์สั้นๆ ของตัวละคร</label>
+          <textarea id="aiCharConcept" rows="3" placeholder="เช่น นักสืบพเนจรที่เก็บความทรงจำของคนตายได้ แต่สูญเสียความทรงจำของตัวเอง..." class="w-full px-3 py-2 rounded-xl t-bg border text-sm"></textarea>
+        </div>
+        <div class="flex justify-end gap-2">
+          <button type="button" onclick="generateAiCharacter()" class="px-4 py-2 rounded-xl t-accent text-sm font-medium">สร้างร่างตัวละคร</button>
+        </div>
+        <div id="aiCharPreview" class="hidden p-4 rounded-xl t-bg border space-y-2 text-xs"></div>
+      `);
+    }
+
+    async function generateAiCharacter() {
+      const concept = document.getElementById('aiCharConcept')?.value.trim() || '';
+      const preview = document.getElementById('aiCharPreview');
+      if (!preview) return;
+      preview.classList.remove('hidden');
+      preview.textContent = 'กำลังสร้างร่างตัวละคร...';
+
+      let draft = {
+        nickname: '',
+        fullName: '',
+        role: 'ตัวละครรอง',
+        age: '',
+        height: '',
+        traits: concept || 'มีสายตาอ่านคนออก',
+        marks: '',
+        personality: 'สุขุม รอบคอบ แต่ซ่อนความลับ',
+        bio: concept ? `เกิดจากคอนเซปต์: ${concept}` : 'รอเติมประวัติเพิ่มเติม',
+        image: '',
+      };
+
+      try {
+        const res = await callGeminiText(
+          `สร้างตัวละครนิยายจากคอนเซปต์: "${concept}" ตอบเป็น JSON เท่านั้น โดยมีคีย์: nickname, fullName, role, age, height, traits, marks, personality, bio`,
+          'ตอบเป็น JSON ที่ถูกต้องเท่านั้น'
+        );
+        if (res) {
+          const clean = res.replace(/```json|```/g, '').trim();
+          const parsed = JSON.parse(clean);
+          draft = { ...draft, ...parsed };
+        }
+      } catch (_) {}
+
+      window._aiCharDraft = draft;
+      preview.innerHTML = `
+        <p><strong>ชื่อเล่น:</strong> ${escapeHtml(draft.nickname || '-')} | <strong>ชื่อจริง:</strong> ${escapeHtml(draft.fullName || '-')}</p>
+        <p><strong>บทบาท:</strong> ${escapeHtml(draft.role || '-')} | <strong>อายุ:</strong> ${escapeHtml(draft.age || '-')} | <strong>ส่วนสูง:</strong> ${escapeHtml(draft.height || '-')}</p>
+        <p><strong>ลักษณะเด่น:</strong> ${escapeHtml(draft.traits || '-')}</p>
+        <p><strong>นิสัย:</strong> ${escapeHtml(draft.personality || '-')}</p>
+        <button type="button" onclick="addAiCharacterToVault()" class="mt-2 px-3 py-1.5 rounded-xl t-accent font-medium">เพิ่มเข้าคลังตัวละครทันที</button>
+      `;
+    }
+
+    function addAiCharacterToVault() {
+      getActiveNovel();
+      if (!window._aiCharDraft) return;
+      state.characters = state.characters || [];
+      state.characters.push({ id: uid(), ...window._aiCharDraft });
+      saveState();
+      closeModal();
+      renderCharacters();
+      showToast('เพิ่มตัวละครเข้าคลังแล้ว');
+    }
+
+    function openAiContinueModal() {
+      getActiveNovel();
+      const chap = (state.chapters || []).find(c => c.id === currentChapterId);
+      if (!chap) return;
+      openModal('✨ AI ช่วยแต่งต่อ / แนะนำทิศทาง', `
+        <p class="text-xs t-muted">กำลังวิเคราะห์บทที่ ${chap.number} พร้อมตัวละครและปมค้างคา...</p>
+        <div id="aiContinueResult" class="p-4 rounded-xl t-bg border text-sm whitespace-pre-line">กำลังประมวลผล...</div>
+        <div class="flex justify-end gap-2">
+          <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl t-surface-2 border text-sm">ปิด</button>
+          <button type="button" id="btnInsertDraft" onclick="insertAiDraft()" class="hidden px-4 py-2 rounded-xl t-accent text-sm font-medium">แทรกย่อหน้าร่างลงในบท</button>
+        </div>
+      `);
+
+      const openPlots = (state.plots || []).filter(p => p.status !== 'คลี่คลายแล้ว').map(p => p.title).join(', ');
+      const contextPrompt = [
+        `ชื่อเรื่อง: ${state.overview?.title || 'ยังไม่ระบุ'}`,
+        `แนวเรื่อง: ${state.overview?.genre || 'ยังไม่ระบุ'}`,
+        `สรุปบท: ${chap.summary || 'ไม่มี'}`,
+        `ปมค้างคา: ${openPlots || 'ไม่มี'}`,
+        `ต้นฉบับล่าสุด:\n${(chap.content || '').slice(-1200)}`,
+        `ขอ 3 แนวทางไปต่อแบบสั้นๆ และร่างย่อหน้าต่อไป 1 ย่อหน้าภาษาไทย`,
+      ].join('\n');
+
+      callGeminiText(contextPrompt, 'คุณเป็นผู้ช่วยนักเขียนนิยายภาษาไทยที่สร้างสรรค์และรักษาโทนเรื่อง')
+        .then(text => {
+          const out = text || buildOfflineContinueDraft(chap, openPlots);
+          window._lastAiDraft = out;
+          const resEl = document.getElementById('aiContinueResult');
+          if (resEl) resEl.textContent = out;
+          document.getElementById('btnInsertDraft')?.classList.remove('hidden');
+        })
+        .catch(() => {
+          const out = buildOfflineContinueDraft(chap, openPlots);
+          window._lastAiDraft = out;
+          const resEl = document.getElementById('aiContinueResult');
+          if (resEl) resEl.textContent = out;
+          document.getElementById('btnInsertDraft')?.classList.remove('hidden');
+        });
+    }
+
+    function buildOfflineContinueDraft(chap, openPlots) {
+      return [
+        '[โหมดสำรองออฟไลน์ — แนะนำ 3 แนวทางไปต่อ]',
+        '1. ยกระดับความขัดแย้ง: ให้ตัวละครเผชิญหน้ากับเงื่อนไขหรือความจริงที่ขัดกับความเชื่อเดิม',
+        '2. เปิดเผยเบาะแสจากปม: เชื่อมโยงรายละเอียดเล็กๆ ในฉากเข้ากับปมค้างคา' + (openPlots ? ` (${openPlots})` : ''),
+        '3. เปลี่ยนจังหวะอารมณ์: ผ่อนคลายด้วยบทสนทนาสั้นๆ ก่อนทิ้งท้ายด้วยคำถามที่ยังไม่ถูกตอบ',
+        '',
+        '[ร่างย่อหน้าต่อ]',
+        `เงียบงันอยู่ครู่หนึ่งก่อนที่ลมหายใจของบทที่ ${chap.number || ''} จะเปลี่ยนทิศทาง ทุกสายตาจับจ้องไปยังสิ่งที่เพิ่งเกิดขึ้น—ราวกับรู้ว่านับจากวินาทีนี้ จะไม่มีสิ่งใดเหมือนเดิมอีกต่อไป`,
+      ].join('\n');
+    }
+
+    function insertAiDraft() {
+      getActiveNovel();
+      const chap = (state.chapters || []).find(c => c.id === currentChapterId);
+      if (!chap || !window._lastAiDraft) return;
+      const draftPart = window._lastAiDraft.split('[ร่างย่อหน้าต่อ]').pop()?.trim() || window._lastAiDraft;
+      chap.content = (chap.content ? chap.content + '\n\n' : '') + draftPart;
+      saveState();
+      renderChapters();
+      closeModal();
+      showToast('แทรกย่อหน้าร่างลงในบทแล้ว');
+    }
+
+    async function quickContinueChapter() {
+      getActiveNovel();
+      const chap = (state.chapters || []).find(c => c.id === currentChapterId);
+      if (!chap) {
+        showToast('กรุณาเลือกบทก่อน');
+        return;
+      }
+
+      const textarea = document.getElementById('chapContent');
+      const hint = (document.getElementById('chapAiHint')?.value || '').trim();
+      const openPlots = (state.plots || []).filter(p => p.status !== 'คลี่คลายแล้ว').map(p => p.title).join(', ');
+      const activeChars = (state.characters || [])
+        .filter(c => (chap.characterIds || []).includes(c.id))
+        .map(c => c.nickname || c.fullName)
+        .filter(Boolean)
+        .join(', ');
+
+      showToast('กำลังแต่งต่อจากบรรทัดล่าสุด...');
+
+      const prompt = [
+        `ชื่อเรื่อง: ${state.overview?.title || 'ยังไม่ระบุ'}`,
+        `แนวเรื่อง: ${state.overview?.genre || 'ยังไม่ระบุ'}`,
+        `ตัวละครในบท: ${activeChars || 'ไม่ระบุ'}`,
+        `สรุปบท: ${chap.summary || 'ไม่มี'}`,
+        `ปมค้างคา: ${openPlots || 'ไม่มี'}`,
+        hint ? `ทิศทางที่ผู้เขียนต้องการ: ${hint}` : '',
+        `ต้นฉบับล่าสุด:\n${(chap.content || '').slice(-1500)}`,
+        'จงแต่งต่อจากประโยคสุดท้ายของต้นฉบับทันที 1–2 ย่อหน้าภาษาไทย โดยไม่ต้องมีหัวข้อหรือคำอธิบายนำหน้า',
+      ].filter(Boolean).join('\n');
+
+      let continuation = '';
+      try {
+        continuation = (await callGeminiText(prompt, 'คุณคือนักเขียนนิยายภาษาไทย ต่อเนื้อหาให้ลื่นไหลและตรงกับบริบทเดิม')) || '';
+      } catch (_) {}
+
+      if (!continuation.trim()) {
+        continuation = buildOfflineContinueDraft(chap, openPlots)
+          .split('[ร่างย่อหน้าต่อ]')
+          .pop()
+          ?.trim() || '';
+      }
+
+      const cleaned = continuation.replace(/^```[\w]*\n?|```$/g, '').trim();
+      const separator = chap.content && !chap.content.endsWith('\n') ? '\n\n' : (chap.content ? '\n' : '');
+      chap.content = (chap.content || '') + separator + cleaned;
+
+      if (textarea) {
+        textarea.value = chap.content;
+        textarea.scrollTop = textarea.scrollHeight;
+      }
+      saveCurrentChapter();
+      showToast('แต่งต่อลงในบทเรียบร้อยแล้ว');
+    }
+
+    // =========================================================================
+    // ความสัมพันธ์, ไทม์ไลน์, สถานที่, กฎ, ปม และยูทิลิตี้
+    // =========================================================================
+    function renderRelationships() {
+      getActiveNovel();
+      const listEl = document.getElementById('relationshipList');
+      const chars = state.characters || [];
+      const rels = state.relationships || [];
+      const nameOf = id => {
+        const c = chars.find(x => x.id === id);
+        return c ? (c.nickname || c.fullName || 'ไม่ระบุชื่อ') : 'ไม่ระบุ';
+      };
+
+      if (listEl) {
+        if (!rels.length) {
+          listEl.innerHTML = '<div class="col-span-full t-surface border rounded-2xl p-8 text-center text-sm t-muted">ยังไม่มีข้อมูลความสัมพันธ์</div>';
+        } else {
+          listEl.innerHTML = rels.map(r => `
+            <div class="t-surface border rounded-2xl p-4 flex items-start justify-between gap-3">
+              <div class="space-y-1">
+                <p class="text-sm font-bold">${escapeHtml(nameOf(r.charA))} <span style="color: var(--accent);">⇄</span> ${escapeHtml(nameOf(r.charB))}</p>
+                <div class="flex flex-wrap gap-1.5">
+                  ${r.type ? `<span class="text-xs px-2 py-0.5 rounded-full t-surface-2">${escapeHtml(r.type)}</span>` : ''}
+                  ${r.level ? `<span class="text-xs px-2 py-0.5 rounded-full t-accent-soft border">${escapeHtml(r.level)}</span>` : ''}
+                </div>
+                ${r.note ? `<p class="text-xs t-muted">${escapeHtml(r.note)}</p>` : ''}
+              </div>
+              <div class="flex gap-1.5 shrink-0">
+                <button type="button" onclick="openRelationshipModal('${r.id}')" class="px-2.5 py-1 rounded-lg text-xs t-surface-2 border">แก้ไข</button>
+                <button type="button" onclick="deleteItem('relationships', '${r.id}', renderRelationships)" class="px-2.5 py-1 rounded-lg text-xs t-danger border">ลบ</button>
+              </div>
+            </div>
+          `).join('');
+        }
+      }
+
+      const svg = document.getElementById('relationshipSvg');
+      if (!svg) return;
+      if (!chars.length) {
+        svg.innerHTML = '<text x="400" y="170" text-anchor="middle" fill="#6E6359" font-size="14">เพิ่มตัวละครในคลังเพื่อดูแผนภาพความสัมพันธ์</text>';
+        return;
+      }
+
       const cx = 400, cy = 170, radius = Math.min(125, Math.max(70, chars.length * 16));
       const pos = {};
       chars.forEach((c, i) => {
-        const a = (2 * Math.PI * i) / chars.length - Math.PI / 2;
-        pos[c.id] = { x: cx + radius * Math.cos(a), y: cy + radius * Math.sin(a) };
+        const angle = (2 * Math.PI * i) / chars.length - Math.PI / 2;
+        pos[c.id] = { x: cx + radius * Math.cos(angle), y: cy + radius * Math.sin(angle) };
       });
-      let lines = '';
-      state.relationships.forEach(r => {
+
+      let linesHtml = '';
+      rels.forEach(r => {
         const p1 = pos[r.charA], p2 = pos[r.charB];
         if (!p1 || !p2) return;
-        lines += `<line x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" stroke="var(--accent)" stroke-width="2" stroke-opacity="0.65" />
-          <text x="${(p1.x + p2.x)/2}" y="${(p1.y + p2.y)/2 - 4}" text-anchor="middle" fill="var(--ink)" font-size="11" font-weight="600">${escapeHtml(r.type || '')}</text>`;
+        const mx = (p1.x + p2.x) / 2, my = (p1.y + p2.y) / 2;
+        linesHtml += `
+          <line x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" stroke="#8B5E3C" stroke-width="2" stroke-opacity="0.65" />
+          <text x="${mx}" y="${my - 4}" text-anchor="middle" fill="currentColor" font-size="11" font-weight="600">${escapeHtml(r.type || '')}</text>
+        `;
       });
-      const nodes = chars.map(c => {
+
+      let nodesHtml = '';
+      chars.forEach(c => {
         const p = pos[c.id];
-        return `<g><circle cx="${p.x}" cy="${p.y}" r="26" fill="var(--surface)" stroke="var(--accent)" stroke-width="2.5" />
-          <text x="${p.x}" y="${p.y + 4}" text-anchor="middle" fill="var(--ink)" font-size="11" font-weight="600">${escapeHtml((c.nickname || c.fullName || '?').slice(0, 10))}</text></g>`;
-      }).join('');
-      svg.innerHTML = lines + nodes;
+        const label = (c.nickname || c.fullName || '?').slice(0, 10);
+        nodesHtml += `
+          <g>
+            <circle cx="${p.x}" cy="${p.y}" r="26" fill="var(--surface)" stroke="var(--accent)" stroke-width="2.5" />
+            <text x="${p.x}" y="${p.y + 4}" text-anchor="middle" fill="var(--ink)" font-size="11" font-weight="600">${escapeHtml(label)}</text>
+          </g>
+        `;
+      });
+      svg.innerHTML = linesHtml + nodesHtml;
     }
 
     function openRelationshipModal(id = null) {
-      if (state.characters.length < 2) { showToast('ต้องมีตัวละครในคลังอย่างน้อย 2 คนก่อน'); return; }
-      const r = id ? state.relationships.find(x => x.id === id) : { id: uid(), charA: state.characters[0].id, charB: state.characters[1].id, type: '', level: '', note: '' };
-      const opts = sel => state.characters.map(c => `<option value="${c.id}" ${c.id === sel ? 'selected' : ''}>${escapeHtml(c.nickname || c.fullName || 'ไม่ระบุชื่อ')}</option>`).join('');
+      getActiveNovel();
+      const chars = state.characters || [];
+      if (chars.length < 2) {
+        showToast('ต้องมีตัวละครในคลังอย่างน้อย 2 คนก่อน');
+        return;
+      }
+      const r = id
+        ? (state.relationships || []).find(x => x.id === id) || { id: uid(), charA: chars[0].id, charB: chars[1].id, type: '', level: '', note: '' }
+        : { id: uid(), charA: chars[0].id, charB: chars[1].id, type: '', level: '', note: '' };
+      const opts = selectedId => chars.map(c =>
+        `<option value="${c.id}" ${c.id === selectedId ? 'selected' : ''}>${escapeHtml(c.nickname || c.fullName || 'ไม่ระบุชื่อ')}</option>`
+      ).join('');
+
       openModal(id ? 'แก้ไขความสัมพันธ์' : 'เพิ่มความสัมพันธ์', `
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div><label class="text-xs t-muted">ตัวละคร A</label><select id="r_a" class="w-full px-3 py-2 rounded-xl t-bg border text-sm">${opts(r.charA)}</select></div>
           <div><label class="text-xs t-muted">ตัวละคร B</label><select id="r_b" class="w-full px-3 py-2 rounded-xl t-bg border text-sm">${opts(r.charB)}</select></div>
-          <div><label class="text-xs t-muted">ประเภท</label><input id="r_type" value="${escapeAttr(r.type)}" class="w-full px-3 py-2 rounded-xl t-bg border text-sm" /></div>
-          <div><label class="text-xs t-muted">ระดับ</label><input id="r_level" value="${escapeAttr(r.level)}" class="w-full px-3 py-2 rounded-xl t-bg border text-sm" /></div>
+          <div><label class="text-xs t-muted">ประเภทความสัมพันธ์</label><input id="r_type" value="${escapeAttr(r.type)}" class="w-full px-3 py-2 rounded-xl t-bg border text-sm" /></div>
+          <div><label class="text-xs t-muted">สถานะ / ระดับ</label><input id="r_level" value="${escapeAttr(r.level)}" class="w-full px-3 py-2 rounded-xl t-bg border text-sm" /></div>
         </div>
         <div><label class="text-xs t-muted">รายละเอียด</label><textarea id="r_note" rows="3" class="w-full px-3 py-2 rounded-xl t-bg border text-sm">${escapeHtml(r.note)}</textarea></div>
         <div class="flex justify-end gap-2 pt-2">
-          <button onclick="closeModal()" class="px-4 py-2 rounded-xl t-surface-2 text-sm">ยกเลิก</button>
-          <button onclick="saveRelationshipModal('${r.id}', ${Boolean(id)})" class="px-4 py-2 rounded-xl t-accent text-sm font-medium">บันทึก</button>
+          <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl t-surface-2 border text-sm">ยกเลิก</button>
+          <button type="button" onclick="saveRelationshipModal('${r.id}', ${Boolean(id)})" class="px-4 py-2 rounded-xl t-accent text-sm font-medium">บันทึก</button>
         </div>
       `);
     }
 
     function saveRelationshipModal(id, isEdit) {
-      const data = { id, charA: r_a.value, charB: r_b.value, type: r_type.value.trim(), level: r_level.value.trim(), note: r_note.value.trim() };
-      if (isEdit) { const i = state.relationships.findIndex(x => x.id === id); if (i >= 0) state.relationships[i] = data; } else state.relationships.push(data);
-      saveState(); closeModal(); renderRelationships();
+      getActiveNovel();
+      state.relationships = state.relationships || [];
+      const data = {
+        id,
+        charA: document.getElementById('r_a')?.value || '',
+        charB: document.getElementById('r_b')?.value || '',
+        type: document.getElementById('r_type')?.value.trim() || '',
+        level: document.getElementById('r_level')?.value.trim() || '',
+        note: document.getElementById('r_note')?.value.trim() || '',
+      };
+      if (isEdit) {
+        const idx = state.relationships.findIndex(x => x.id === id);
+        if (idx >= 0) state.relationships[idx] = data;
+      } else state.relationships.push(data);
+      saveState();
+      closeModal();
+      renderRelationships();
     }
 
     function renderTimeline() {
+      getActiveNovel();
       const q = (document.getElementById('timelineSearch')?.value || '').trim().toLowerCase();
-      const items = state.timeline.filter(t => !q || [t.timeLabel, t.chapterRef, t.title, t.description].some(v => (v || '').toLowerCase().includes(q)));
-      document.getElementById('timelineList').innerHTML = items.length ? items.map(t => `
+      const el = document.getElementById('timelineList');
+      if (!el) return;
+      const items = (state.timeline || []).filter(t => !q || [t.timeLabel, t.chapterRef, t.title, t.description].some(v => (v || '').toLowerCase().includes(q)));
+      if (!items.length) {
+        el.innerHTML = '<div class="t-surface border rounded-2xl p-8 text-center text-sm t-muted">ยังไม่มีเหตุการณ์ในไทม์ไลน์</div>';
+        return;
+      }
+      el.innerHTML = items.map(t => `
         <div class="t-surface border rounded-2xl p-4 flex flex-col sm:flex-row sm:items-start justify-between gap-3">
           <div class="space-y-1">
             <div class="flex flex-wrap items-center gap-2">
@@ -1282,51 +1822,83 @@
             ${t.charactersText ? `<p class="text-xs t-muted">ตัวละคร: ${escapeHtml(t.charactersText)}</p>` : ''}
           </div>
           <div class="flex gap-1.5 shrink-0">
-            <button onclick="openTimelineModal('${t.id}')" class="px-2.5 py-1 rounded-lg text-xs t-surface-2 border">แก้ไข</button>
-            <button onclick="deleteItem('timeline', '${t.id}', renderTimeline)" class="px-2.5 py-1 rounded-lg text-xs t-danger border">ลบ</button>
+            <button type="button" onclick="openTimelineModal('${t.id}')" class="px-2.5 py-1 rounded-lg text-xs t-surface-2 border">แก้ไข</button>
+            <button type="button" onclick="deleteItem('timeline', '${t.id}', renderTimeline)" class="px-2.5 py-1 rounded-lg text-xs t-danger border">ลบ</button>
           </div>
         </div>
-      `).join('') : '<div class="t-surface border rounded-2xl p-8 text-center text-sm t-muted">ยังไม่มีเหตุการณ์ในไทม์ไลน์</div>';
+      `).join('');
     }
 
     function openTimelineModal(id = null) {
-      const t = id ? state.timeline.find(x => x.id === id) : { id: uid(), timeLabel: '', chapterRef: '', title: '', description: '', charactersText: '' };
+      getActiveNovel();
+      const t = id ? (state.timeline || []).find(x => x.id === id) || { id: uid(), timeLabel: '', chapterRef: '', title: '', description: '', charactersText: '' } : { id: uid(), timeLabel: '', chapterRef: '', title: '', description: '', charactersText: '' };
       openModal(id ? 'แก้ไขเหตุการณ์' : 'เพิ่มเหตุการณ์', `
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div><label class="text-xs t-muted">เวลา / ลำดับ</label><input id="t_time" value="${escapeAttr(t.timeLabel)}" class="w-full px-3 py-2 rounded-xl t-bg border text-sm" /></div>
           <div><label class="text-xs t-muted">บทที่เกี่ยวเนื่อง</label><input id="t_chap" value="${escapeAttr(t.chapterRef)}" class="w-full px-3 py-2 rounded-xl t-bg border text-sm" /></div>
         </div>
         <div><label class="text-xs t-muted">ชื่อเหตุการณ์</label><input id="t_title" value="${escapeAttr(t.title)}" class="w-full px-3 py-2 rounded-xl t-bg border text-sm" /></div>
-        <div><label class="text-xs t-muted">ตัวละคร</label><input id="t_chars" value="${escapeAttr(t.charactersText)}" class="w-full px-3 py-2 rounded-xl t-bg border text-sm" /></div>
+        <div><label class="text-xs t-muted">ตัวละครที่เกี่ยวเนื่อง</label><input id="t_chars" value="${escapeAttr(t.charactersText)}" class="w-full px-3 py-2 rounded-xl t-bg border text-sm" /></div>
         <div><label class="text-xs t-muted">รายละเอียด</label><textarea id="t_desc" rows="3" class="w-full px-3 py-2 rounded-xl t-bg border text-sm">${escapeHtml(t.description)}</textarea></div>
-        <div class="flex justify-end gap-2 pt-2"><button onclick="closeModal()" class="px-4 py-2 rounded-xl t-surface-2 text-sm">ยกเลิก</button><button onclick="saveTimelineModal('${t.id}', ${Boolean(id)})" class="px-4 py-2 rounded-xl t-accent text-sm font-medium">บันทึก</button></div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl t-surface-2 border text-sm">ยกเลิก</button>
+          <button type="button" onclick="saveTimelineModal('${t.id}', ${Boolean(id)})" class="px-4 py-2 rounded-xl t-accent text-sm font-medium">บันทึก</button>
+        </div>
       `);
     }
 
     function saveTimelineModal(id, isEdit) {
-      const data = { id, timeLabel: t_time.value.trim(), chapterRef: t_chap.value.trim(), title: t_title.value.trim(), charactersText: t_chars.value.trim(), description: t_desc.value.trim() };
-      if (isEdit) { const i = state.timeline.findIndex(x => x.id === id); if (i >= 0) state.timeline[i] = data; } else state.timeline.push(data);
-      saveState(); closeModal(); renderTimeline();
+      getActiveNovel();
+      state.timeline = state.timeline || [];
+      const data = {
+        id,
+        timeLabel: document.getElementById('t_time')?.value.trim() || '',
+        chapterRef: document.getElementById('t_chap')?.value.trim() || '',
+        title: document.getElementById('t_title')?.value.trim() || '',
+        charactersText: document.getElementById('t_chars')?.value.trim() || '',
+        description: document.getElementById('t_desc')?.value.trim() || '',
+      };
+      if (isEdit) {
+        const idx = state.timeline.findIndex(x => x.id === id);
+        if (idx >= 0) state.timeline[idx] = data;
+      } else state.timeline.push(data);
+      saveState();
+      closeModal();
+      renderTimeline();
     }
 
     function renderLocations() {
+      getActiveNovel();
       const q = (document.getElementById('locationSearch')?.value || '').trim().toLowerCase();
-      const items = state.locations.filter(l => !q || [l.name, l.type, l.atmosphere, l.description, l.rules].some(v => (v || '').toLowerCase().includes(q)));
-      document.getElementById('locationGrid').innerHTML = items.length ? items.map(l => `
+      const grid = document.getElementById('locationGrid');
+      if (!grid) return;
+      const items = (state.locations || []).filter(l => !q || [l.name, l.type, l.atmosphere, l.description, l.rules].some(v => (v || '').toLowerCase().includes(q)));
+      if (!items.length) {
+        grid.innerHTML = '<div class="col-span-full t-surface border rounded-2xl p-8 text-center text-sm t-muted">ยังไม่มีข้อมูลสถานที่</div>';
+        return;
+      }
+      grid.innerHTML = items.map(l => `
         <div class="t-surface border rounded-2xl p-4 space-y-2">
           <div class="flex items-start justify-between gap-2">
-            <div><h4 class="font-bold">${escapeHtml(l.name || 'ไม่ระบุชื่อสถานที่')}</h4>${l.type ? `<span class="text-xs px-2 py-0.5 rounded-full t-surface-2 t-muted">${escapeHtml(l.type)}</span>` : ''}</div>
-            <div class="flex gap-1"><button onclick="openLocationModal('${l.id}')" class="px-2 py-1 rounded-lg text-xs t-surface-2 border">แก้ไข</button><button onclick="deleteItem('locations', '${l.id}', renderLocations)" class="px-2 py-1 rounded-lg text-xs t-danger border">ลบ</button></div>
+            <div>
+              <h4 class="font-bold">${escapeHtml(l.name || 'ไม่ระบุชื่อสถานที่')}</h4>
+              ${l.type ? `<span class="text-xs px-2 py-0.5 rounded-full t-surface-2 t-muted">${escapeHtml(l.type)}</span>` : ''}
+            </div>
+            <div class="flex gap-1">
+              <button type="button" onclick="openLocationModal('${l.id}')" class="px-2 py-1 rounded-lg text-xs t-surface-2 border">แก้ไข</button>
+              <button type="button" onclick="deleteItem('locations', '${l.id}', renderLocations)" class="px-2 py-1 rounded-lg text-xs t-danger border">ลบ</button>
+            </div>
           </div>
-          ${l.atmosphere ? `<p class="text-xs" style="color: var(--accent);">บรรยากาศ: ${escapeHtml(l.atmosphere)}</p>` : ''}
+          ${l.atmosphere ? `<p class="text-xs" style="color: var(--accent);"><span class="font-semibold">บรรยากาศ:</span> ${escapeHtml(l.atmosphere)}</p>` : ''}
           ${l.description ? `<p class="text-xs">${escapeHtml(l.description)}</p>` : ''}
-          ${l.rules ? `<p class="text-xs t-muted">กฎเฉพาะที่: ${escapeHtml(l.rules)}</p>` : ''}
+          ${l.rules ? `<p class="text-xs t-muted"><span class="font-semibold">กฎเฉพาะที่:</span> ${escapeHtml(l.rules)}</p>` : ''}
         </div>
-      `).join('') : '<div class="col-span-full t-surface border rounded-2xl p-8 text-center text-sm t-muted">ยังไม่มีข้อมูลสถานที่</div>';
+      `).join('');
     }
 
     function openLocationModal(id = null) {
-      const l = id ? state.locations.find(x => x.id === id) : { id: uid(), name: '', type: '', atmosphere: '', description: '', rules: '' };
+      getActiveNovel();
+      const l = id ? (state.locations || []).find(x => x.id === id) || { id: uid(), name: '', type: '', atmosphere: '', description: '', rules: '' } : { id: uid(), name: '', type: '', atmosphere: '', description: '', rules: '' };
       openModal(id ? 'แก้ไขสถานที่' : 'เพิ่มสถานที่', `
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div><label class="text-xs t-muted">ชื่อสถานที่</label><input id="l_name" value="${escapeAttr(l.name)}" class="w-full px-3 py-2 rounded-xl t-bg border text-sm" /></div>
@@ -1335,57 +1907,120 @@
         <div><label class="text-xs t-muted">บรรยากาศ</label><input id="l_atm" value="${escapeAttr(l.atmosphere)}" class="w-full px-3 py-2 rounded-xl t-bg border text-sm" /></div>
         <div><label class="text-xs t-muted">รายละเอียด</label><textarea id="l_desc" rows="3" class="w-full px-3 py-2 rounded-xl t-bg border text-sm">${escapeHtml(l.description)}</textarea></div>
         <div><label class="text-xs t-muted">กฎเฉพาะที่</label><textarea id="l_rules" rows="2" class="w-full px-3 py-2 rounded-xl t-bg border text-sm">${escapeHtml(l.rules)}</textarea></div>
-        <div class="flex justify-end gap-2 pt-2"><button onclick="closeModal()" class="px-4 py-2 rounded-xl t-surface-2 text-sm">ยกเลิก</button><button onclick="saveLocationModal('${l.id}', ${Boolean(id)})" class="px-4 py-2 rounded-xl t-accent text-sm font-medium">บันทึก</button></div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl t-surface-2 border text-sm">ยกเลิก</button>
+          <button type="button" onclick="saveLocationModal('${l.id}', ${Boolean(id)})" class="px-4 py-2 rounded-xl t-accent text-sm font-medium">บันทึก</button>
+        </div>
       `);
     }
 
     function saveLocationModal(id, isEdit) {
-      const data = { id, name: l_name.value.trim(), type: l_type.value.trim(), atmosphere: l_atm.value.trim(), description: l_desc.value.trim(), rules: l_rules.value.trim() };
-      if (isEdit) { const i = state.locations.findIndex(x => x.id === id); if (i >= 0) state.locations[i] = data; } else state.locations.push(data);
-      saveState(); closeModal(); renderLocations();
+      getActiveNovel();
+      state.locations = state.locations || [];
+      const data = {
+        id,
+        name: document.getElementById('l_name')?.value.trim() || '',
+        type: document.getElementById('l_type')?.value.trim() || '',
+        atmosphere: document.getElementById('l_atm')?.value.trim() || '',
+        description: document.getElementById('l_desc')?.value.trim() || '',
+        rules: document.getElementById('l_rules')?.value.trim() || '',
+      };
+      if (isEdit) {
+        const idx = state.locations.findIndex(x => x.id === id);
+        if (idx >= 0) state.locations[idx] = data;
+      } else state.locations.push(data);
+      saveState();
+      closeModal();
+      renderLocations();
     }
 
     function renderRules() {
+      getActiveNovel();
       const q = (document.getElementById('rulesSearch')?.value || '').trim().toLowerCase();
-      const items = state.rules.filter(r => !q || [r.category, r.title, r.detail].some(v => (v || '').toLowerCase().includes(q)));
-      document.getElementById('rulesList').innerHTML = items.length ? items.map(r => `
+      const el = document.getElementById('rulesList');
+      if (!el) return;
+      const items = (state.rules || []).filter(r => !q || [r.category, r.title, r.detail].some(v => (v || '').toLowerCase().includes(q)));
+      if (!items.length) {
+        el.innerHTML = '<div class="col-span-full t-surface border rounded-2xl p-8 text-center text-sm t-muted">ยังไม่มีกฎหรือความเชื่อในเรื่อง</div>';
+        return;
+      }
+      el.innerHTML = items.map(r => `
         <div class="t-surface border rounded-2xl p-4 space-y-2">
           <div class="flex items-start justify-between gap-2">
-            <div>${r.category ? `<span class="text-xs px-2 py-0.5 rounded-full t-accent-soft border">${escapeHtml(r.category)}</span>` : ''}<h4 class="font-bold mt-1">${escapeHtml(r.title || 'หัวข้อกฎ')}</h4></div>
-            <div class="flex gap-1"><button onclick="openRuleModal('${r.id}')" class="px-2 py-1 rounded-lg text-xs t-surface-2 border">แก้ไข</button><button onclick="deleteItem('rules', '${r.id}', renderRules)" class="px-2 py-1 rounded-lg text-xs t-danger border">ลบ</button></div>
+            <div>
+              ${r.category ? `<span class="text-xs px-2 py-0.5 rounded-full t-accent-soft border">${escapeHtml(r.category)}</span>` : ''}
+              <h4 class="font-bold mt-1">${escapeHtml(r.title || 'หัวข้อกฎ')}</h4>
+            </div>
+            <div class="flex gap-1">
+              <button type="button" onclick="openRuleModal('${r.id}')" class="px-2 py-1 rounded-lg text-xs t-surface-2 border">แก้ไข</button>
+              <button type="button" onclick="deleteItem('rules', '${r.id}', renderRules)" class="px-2 py-1 rounded-lg text-xs t-danger border">ลบ</button>
+            </div>
           </div>
           <p class="text-xs whitespace-pre-line">${escapeHtml(r.detail || '')}</p>
         </div>
-      `).join('') : '<div class="col-span-full t-surface border rounded-2xl p-8 text-center text-sm t-muted">ยังไม่มีกฎหรือความเชื่อในเรื่อง</div>';
+      `).join('');
     }
 
     function openRuleModal(id = null) {
-      const r = id ? state.rules.find(x => x.id === id) : { id: uid(), category: '', title: '', detail: '' };
+      getActiveNovel();
+      const r = id ? (state.rules || []).find(x => x.id === id) || { id: uid(), category: '', title: '', detail: '' } : { id: uid(), category: '', title: '', detail: '' };
       openModal(id ? 'แก้ไขกฎ/ความเชื่อ' : 'เพิ่มกฎ/ความเชื่อ', `
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div><label class="text-xs t-muted">หมวดหมู่</label><input id="ru_cat" value="${escapeAttr(r.category)}" class="w-full px-3 py-2 rounded-xl t-bg border text-sm" /></div>
           <div><label class="text-xs t-muted">หัวข้อ</label><input id="ru_title" value="${escapeAttr(r.title)}" class="w-full px-3 py-2 rounded-xl t-bg border text-sm" /></div>
         </div>
         <div><label class="text-xs t-muted">รายละเอียด</label><textarea id="ru_detail" rows="4" class="w-full px-3 py-2 rounded-xl t-bg border text-sm">${escapeHtml(r.detail)}</textarea></div>
-        <div class="flex justify-end gap-2 pt-2"><button onclick="closeModal()" class="px-4 py-2 rounded-xl t-surface-2 text-sm">ยกเลิก</button><button onclick="saveRuleModal('${r.id}', ${Boolean(id)})" class="px-4 py-2 rounded-xl t-accent text-sm font-medium">บันทึก</button></div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl t-surface-2 border text-sm">ยกเลิก</button>
+          <button type="button" onclick="saveRuleModal('${r.id}', ${Boolean(id)})" class="px-4 py-2 rounded-xl t-accent text-sm font-medium">บันทึก</button>
+        </div>
       `);
     }
 
     function saveRuleModal(id, isEdit) {
-      const data = { id, category: ru_cat.value.trim(), title: ru_title.value.trim(), detail: ru_detail.value.trim() };
-      if (isEdit) { const i = state.rules.findIndex(x => x.id === id); if (i >= 0) state.rules[i] = data; } else state.rules.push(data);
-      saveState(); closeModal(); renderRules();
+      getActiveNovel();
+      state.rules = state.rules || [];
+      const data = {
+        id,
+        category: document.getElementById('ru_cat')?.value.trim() || '',
+        title: document.getElementById('ru_title')?.value.trim() || '',
+        detail: document.getElementById('ru_detail')?.value.trim() || '',
+      };
+      if (isEdit) {
+        const idx = state.rules.findIndex(x => x.id === id);
+        if (idx >= 0) state.rules[idx] = data;
+      } else state.rules.push(data);
+      saveState();
+      closeModal();
+      renderRules();
     }
 
     function renderPlots() {
-      const sf = document.getElementById('plotStatusFilter')?.value || 'all';
+      getActiveNovel();
+      const statusFilter = document.getElementById('plotStatusFilter')?.value || 'all';
       const q = (document.getElementById('plotSearch')?.value || '').trim().toLowerCase();
-      const items = state.plots.filter(p => (sf === 'all' || p.status === sf) && (!q || [p.title, p.startChapter, p.characters, p.resolveChapter, p.detail].some(v => (v || '').toLowerCase().includes(q))));
-      document.getElementById('plotsList').innerHTML = items.length ? items.map(p => `
+      const el = document.getElementById('plotsList');
+      if (!el) return;
+      const items = (state.plots || []).filter(p => {
+        if (statusFilter !== 'all' && p.status !== statusFilter) return false;
+        if (!q) return true;
+        return [p.title, p.startChapter, p.characters, p.resolveChapter, p.detail].some(v => (v || '').toLowerCase().includes(q));
+      });
+      if (!items.length) {
+        el.innerHTML = '<div class="col-span-full t-surface border rounded-2xl p-8 text-center text-sm t-muted">ยังไม่มีปมที่ต้องติดตาม</div>';
+        return;
+      }
+      el.innerHTML = items.map(p => `
         <div class="t-surface border rounded-2xl p-4 space-y-2">
           <div class="flex items-start justify-between gap-2">
-            <div><span class="text-xs px-2.5 py-0.5 rounded-full t-tag border font-medium">${escapeHtml(p.status || 'กำลังดำเนินอยู่')}</span><h4 class="font-bold mt-1">${escapeHtml(p.title || 'ปมเรื่อง')}</h4></div>
-            <div class="flex gap-1"><button onclick="openPlotModal('${p.id}')" class="px-2 py-1 rounded-lg text-xs t-surface-2 border">แก้ไข</button><button onclick="deleteItem('plots', '${p.id}', renderPlots)" class="px-2 py-1 rounded-lg text-xs t-danger border">ลบ</button></div>
+            <div>
+              <span class="text-xs px-2.5 py-0.5 rounded-full t-tag border font-medium">${escapeHtml(p.status || 'กำลังดำเนินอยู่')}</span>
+              <h4 class="font-bold mt-1">${escapeHtml(p.title || 'ปมเรื่อง')}</h4>
+            </div>
+            <div class="flex gap-1">
+              <button type="button" onclick="openPlotModal('${p.id}')" class="px-2 py-1 rounded-lg text-xs t-surface-2 border">แก้ไข</button>
+              <button type="button" onclick="deleteItem('plots', '${p.id}', renderPlots)" class="px-2 py-1 rounded-lg text-xs t-danger border">ลบ</button>
+            </div>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5 text-xs t-bg p-2.5 rounded-xl border">
             <div><span class="t-muted">เริ่มในบท:</span> <span class="font-medium">${escapeHtml(p.startChapter || '-')}</span></div>
@@ -1394,244 +2029,159 @@
           </div>
           ${p.detail ? `<p class="text-xs">${escapeHtml(p.detail)}</p>` : ''}
         </div>
-      `).join('') : '<div class="col-span-full t-surface border rounded-2xl p-8 text-center text-sm t-muted">ยังไม่มีปมที่ต้องติดตาม</div>';
+      `).join('');
     }
 
     function openPlotModal(id = null) {
-      const p = id ? state.plots.find(x => x.id === id) : { id: uid(), title: '', status: 'กำลังดำเนินอยู่', startChapter: '', characters: '', resolveChapter: '', detail: '' };
+      getActiveNovel();
+      const p = id ? (state.plots || []).find(x => x.id === id) || { id: uid(), title: '', status: 'กำลังดำเนินอยู่', startChapter: '', characters: '', resolveChapter: '', detail: '' } : { id: uid(), title: '', status: 'กำลังดำเนินอยู่', startChapter: '', characters: '', resolveChapter: '', detail: '' };
       openModal(id ? 'แก้ไขปมเรื่อง' : 'เพิ่มปมเรื่อง', `
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div><label class="text-xs t-muted">ชื่อปม</label><input id="p_title" value="${escapeAttr(p.title)}" class="w-full px-3 py-2 rounded-xl t-bg border text-sm" /></div>
-          <div><label class="text-xs t-muted">สถานะ</label><select id="p_status" class="w-full px-3 py-2 rounded-xl t-bg border text-sm">
-            <option value="กำลังดำเนินอยู่" ${p.status === 'กำลังดำเนินอยู่' ? 'selected' : ''}>กำลังดำเนินอยู่</option>
-            <option value="รอการคลี่คลาย" ${p.status === 'รอการคลี่คลาย' ? 'selected' : ''}>รอการคลี่คลาย</option>
-            <option value="คลี่คลายแล้ว" ${p.status === 'คลี่คลายแล้ว' ? 'selected' : ''}>คลี่คลายแล้ว</option>
-          </select></div>
+          <div>
+            <label class="text-xs t-muted">สถานะ</label>
+            <select id="p_status" class="w-full px-3 py-2 rounded-xl t-bg border text-sm">
+              <option value="กำลังดำเนินอยู่" ${p.status === 'กำลังดำเนินอยู่' ? 'selected' : ''}>กำลังดำเนินอยู่</option>
+              <option value="รอการคลี่คลาย" ${p.status === 'รอการคลี่คลาย' ? 'selected' : ''}>รอการคลี่คลาย</option>
+              <option value="คลี่คลายแล้ว" ${p.status === 'คลี่คลายแล้ว' ? 'selected' : ''}>คลี่คลายแล้ว</option>
+            </select>
+          </div>
           <div><label class="text-xs t-muted">ปมเริ่มในบทไหน</label><input id="p_start" value="${escapeAttr(p.startChapter)}" class="w-full px-3 py-2 rounded-xl t-bg border text-sm" /></div>
           <div><label class="text-xs t-muted">คลี่คลายในบทใด</label><input id="p_resolve" value="${escapeAttr(p.resolveChapter)}" class="w-full px-3 py-2 rounded-xl t-bg border text-sm" /></div>
         </div>
         <div><label class="text-xs t-muted">เกี่ยวข้องกับใคร</label><input id="p_chars" value="${escapeAttr(p.characters)}" class="w-full px-3 py-2 rounded-xl t-bg border text-sm" /></div>
         <div><label class="text-xs t-muted">รายละเอียดปม</label><textarea id="p_detail" rows="3" class="w-full px-3 py-2 rounded-xl t-bg border text-sm">${escapeHtml(p.detail)}</textarea></div>
-        <div class="flex justify-end gap-2 pt-2"><button onclick="closeModal()" class="px-4 py-2 rounded-xl t-surface-2 text-sm">ยกเลิก</button><button onclick="savePlotModal('${p.id}', ${Boolean(id)})" class="px-4 py-2 rounded-xl t-accent text-sm font-medium">บันทึก</button></div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl t-surface-2 border text-sm">ยกเลิก</button>
+          <button type="button" onclick="savePlotModal('${p.id}', ${Boolean(id)})" class="px-4 py-2 rounded-xl t-accent text-sm font-medium">บันทึก</button>
+        </div>
       `);
     }
 
     function savePlotModal(id, isEdit) {
-      const data = { id, title: p_title.value.trim(), status: p_status.value, startChapter: p_start.value.trim(), resolveChapter: p_resolve.value.trim(), characters: p_chars.value.trim(), detail: p_detail.value.trim() };
-      if (isEdit) { const i = state.plots.findIndex(x => x.id === id); if (i >= 0) state.plots[i] = data; } else state.plots.push(data);
-      saveState(); closeModal(); renderPlots();
+      getActiveNovel();
+      state.plots = state.plots || [];
+      const data = {
+        id,
+        title: document.getElementById('p_title')?.value.trim() || '',
+        status: document.getElementById('p_status')?.value || 'กำลังดำเนินอยู่',
+        startChapter: document.getElementById('p_start')?.value.trim() || '',
+        resolveChapter: document.getElementById('p_resolve')?.value.trim() || '',
+        characters: document.getElementById('p_chars')?.value.trim() || '',
+        detail: document.getElementById('p_detail')?.value.trim() || '',
+      };
+      if (isEdit) {
+        const idx = state.plots.findIndex(x => x.id === id);
+        if (idx >= 0) state.plots[idx] = data;
+      } else state.plots.push(data);
+      saveState();
+      closeModal();
+      renderPlots();
     }
 
-    async function callGeminiText(prompt, systemInstruction = '') {
-      const apiKey = getApiKey();
-      if (!apiKey) return null;
-      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${encodeURIComponent(apiKey)}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], ...(systemInstruction ? { systemInstruction: { parts: [{ text: systemInstruction }] } } : {}) }),
-      });
-      if (!res.ok) throw new Error('API error');
-      const json = await res.json();
-      return json.candidates?.[0]?.content?.parts?.[0]?.text || '';
-    }
-
-    function openAiContinueModal() {
-      const chap = state.chapters.find(c => c.id === currentChapterId);
-      if (!chap) return;
-      openModal('✨ AI ช่วยแต่งต่อ / แนะนำทิศทาง', `
-        <div id="aiContinueResult" class="p-4 rounded-xl t-bg border text-sm whitespace-pre-line">กำลังประมวลผล...</div>
-        <div class="flex justify-end gap-2">
-          <button onclick="closeModal()" class="px-4 py-2 rounded-xl t-surface-2 text-sm">ปิด</button>
-          <button id="btnInsertDraft" onclick="insertAiDraft()" class="hidden px-4 py-2 rounded-xl t-accent text-sm font-medium">แทรกย่อหน้าร่างลงในบท</button>
-        </div>
-      `);
-      const openPlots = state.plots.filter(p => p.status !== 'คลี่คลายแล้ว').map(p => p.title).join(', ');
-      const prompt = [`ชื่อเรื่อง: ${state.overview.title || 'ยังไม่ระบุ'}`, `สรุปบท: ${chap.summary || 'ไม่มี'}`, `ปมค้างคา: ${openPlots || 'ไม่มี'}`, `ต้นฉบับล่าสุด:\n${(chap.content || '').slice(-1200)}`, 'ขอ 3 แนวทางไปต่อแบบสั้นๆ และร่างย่อหน้าต่อไป 1 ย่อหน้าภาษาไทย'].join('\n');
-      callGeminiText(prompt, 'คุณเป็นผู้ช่วยนักเขียนนิยายภาษาไทย')
-        .then(t => { window._lastAiDraft = t || buildOfflineContinueDraft(chap, openPlots); document.getElementById('aiContinueResult').textContent = window._lastAiDraft; document.getElementById('btnInsertDraft').classList.remove('hidden'); })
-        .catch(() => { window._lastAiDraft = buildOfflineContinueDraft(chap, openPlots); document.getElementById('aiContinueResult').textContent = window._lastAiDraft; document.getElementById('btnInsertDraft').classList.remove('hidden'); });
-    }
-
-    function buildOfflineContinueDraft(chap, openPlots) {
-      return ['[โหมดสำรองออฟไลน์ — แนะนำ 3 แนวทางไปต่อ]', '1. ยกระดับความขัดแย้ง', '2. เปิดเผยเบาะแสจากปม' + (openPlots ? ` (${openPlots})` : ''), '3. เปลี่ยนจังหวะอารมณ์', '', '[ร่างย่อหน้าต่อ]', `เงียบงันอยู่ครู่หนึ่งก่อนที่ลมหายใจของบทที่ ${chap.number || ''} จะเปลี่ยนทิศทาง`].join('\n');
-    }
-
-    function insertAiDraft() {
-      const chap = state.chapters.find(c => c.id === currentChapterId);
-      if (!chap || !window._lastAiDraft) return;
-      const draft = window._lastAiDraft.split('[ร่างย่อหน้าต่อ]').pop()?.trim() || window._lastAiDraft;
-      chap.content = (chap.content ? chap.content + '\n\n' : '') + draft;
-      saveState(); renderChapters(); closeModal(); showToast('แทรกย่อหน้าร่างลงในบทแล้ว');
-    }
-
-    function openAiCharacterModal() {
-      openModal('✨ AI สร้างตัวละคร', `
-        <div><label class="text-xs t-muted">คอนเซปต์สั้นๆ</label><textarea id="aiCharConcept" rows="3" class="w-full px-3 py-2 rounded-xl t-bg border text-sm"></textarea></div>
-        <div class="flex justify-end"><button onclick="generateAiCharacter()" class="px-4 py-2 rounded-xl t-accent text-sm font-medium">สร้างร่างตัวละคร</button></div>
-        <div id="aiCharPreview" class="hidden p-4 rounded-xl t-bg border space-y-2 text-xs"></div>
-      `);
-    }
-
-    async function generateAiCharacter() {
-      const concept = document.getElementById('aiCharConcept').value.trim();
-      const preview = document.getElementById('aiCharPreview');
-      preview.classList.remove('hidden'); preview.textContent = 'กำลังสร้างร่างตัวละคร...';
-      let draft = { nickname: '', fullName: '', role: 'ตัวละครรอง', age: '', height: '', traits: concept || 'มีสายตาอ่านคนออก', marks: '', personality: 'สุขุม รอบคอบ', bio: concept || 'รอเติมประวัติ', image: '' };
-      try {
-        const res = await callGeminiText(`สร้างตัวละครจากคอนเซปต์: "${concept}" ตอบเป็น JSON เท่านั้น โดยมีคีย์: nickname, fullName, role, age, height, traits, marks, personality, bio`);
-        if (res) draft = { ...draft, ...JSON.parse(res.replace(/```json|```/g, '').trim()) };
-      } catch (_) {}
-      window._aiCharDraft = draft;
-      preview.innerHTML = `<p><strong>ชื่อเล่น:</strong> ${escapeHtml(draft.nickname || '-')} | <strong>บทบาท:</strong> ${escapeHtml(draft.role || '-')}</p><p><strong>ลักษณะ:</strong> ${escapeHtml(draft.traits || '-')}</p><button onclick="addAiCharacterToVault()" class="mt-2 px-3 py-1.5 rounded-xl t-accent font-medium">เพิ่มเข้าคลังตัวละครทันที</button>`;
-    }
-
-    function addAiCharacterToVault() {
-      if (!window._aiCharDraft) return;
-      state.characters.push({ id: uid(), ...window._aiCharDraft });
-      saveState(); closeModal(); renderCharacters(); showToast('เพิ่มตัวละครเข้าคลังแล้ว');
-    }
-
-    function generateCharacterPortrait() {
-      const promptText = (document.getElementById('m_imgPrompt')?.value || 'ตัวละคร').trim();
-      const canvas = document.createElement('canvas'); canvas.width = 320; canvas.height = 320;
-      const ctx = canvas.getContext('2d');
-      const grad = ctx.createLinearGradient(0, 0, 320, 320);
-      grad.addColorStop(0, '#EFE6D8'); grad.addColorStop(1, '#D6C2A8');
-      ctx.fillStyle = grad; ctx.fillRect(0, 0, 320, 320);
-      ctx.strokeStyle = '#8B5E3C'; ctx.lineWidth = 6; ctx.strokeRect(16, 16, 288, 288);
-      ctx.fillStyle = '#5E4634';
-      ctx.beginPath(); ctx.arc(160, 122, 46, 0, Math.PI * 2); ctx.fill();
-      ctx.beginPath(); ctx.ellipse(160, 245, 78, 56, 0, Math.PI, 0); ctx.fill();
-      ctx.fillStyle = '#2C2621'; ctx.font = 'bold 14px "Noto Sans Thai", sans-serif'; ctx.textAlign = 'center';
-      ctx.fillText('พอร์ตเทรต (โหมดสำรอง)', 160, 272);
-      ctx.font = '12px "Noto Sans Thai", sans-serif'; ctx.fillText(promptText.slice(0, 34), 160, 292);
-      const url = canvas.toDataURL('image/png');
-      document.getElementById('m_image').value = url;
-      document.getElementById('m_imagePreview').innerHTML = `<img src="${url}" class="w-24 h-24 rounded-xl object-cover border" />`;
-      showToast('สร้างภาพพอร์ตเทรตตัวละครแล้ว');
+    function deleteItem(collection, id, rerender) {
+      getActiveNovel();
+      state[collection] = (state[collection] || []).filter(item => item.id !== id);
+      saveState();
+      rerender();
+      showToast('ลบรายการแล้ว');
     }
 
     function handleGlobalSearch() {
-      const q = document.getElementById('globalSearch').value.trim().toLowerCase();
+      getActiveNovel();
+      const q = (document.getElementById('globalSearch')?.value || '').trim().toLowerCase();
       const panel = document.getElementById('searchResultsPanel');
       const list = document.getElementById('searchResultsList');
-      if (!q) { panel.classList.add('hidden'); return; }
+      if (!panel || !list) return;
+      if (!q) {
+        panel.classList.add('hidden');
+        return;
+      }
+
       const hits = [];
-      state.chapters.forEach(c => { if ((c.title + c.content + c.summary).toLowerCase().includes(q)) hits.push({ label: `บทที่ ${c.number}: ${c.title || 'ไม่มีชื่อ'}`, action: () => { currentChapterId = c.id; navigate('chapters'); } }); });
-      state.characters.forEach(ch => { if ((ch.nickname + ch.fullName + ch.role + ch.traits).toLowerCase().includes(q)) hits.push({ label: `ตัวละคร: ${ch.nickname || ch.fullName || 'ไม่ระบุ'}`, action: () => navigate('characters') }); });
-      state.locations.forEach(l => { if ((l.name + l.description).toLowerCase().includes(q)) hits.push({ label: `สถานที่: ${l.name}`, action: () => navigate('locations') }); });
-      state.rules.forEach(r => { if ((r.title + r.detail).toLowerCase().includes(q)) hits.push({ label: `กฎ: ${r.title}`, action: () => navigate('rules') }); });
-      state.plots.forEach(p => { if ((p.title + p.detail + p.characters).toLowerCase().includes(q)) hits.push({ label: `ปม: ${p.title}`, action: () => navigate('plots') }); });
+      (state.chapters || []).forEach(c => {
+        if ((c.title + c.content + c.summary).toLowerCase().includes(q)) {
+          hits.push({ label: `บทที่ ${c.number}: ${c.title || 'ไม่มีชื่อ'}`, action: () => { currentChapterId = c.id; navigate('chapters'); } });
+        }
+      });
+      (state.characters || []).forEach(ch => {
+        if ((ch.nickname + ch.fullName + ch.role + ch.traits).toLowerCase().includes(q)) {
+          hits.push({ label: `ตัวละคร: ${ch.nickname || ch.fullName || 'ไม่ระบุ'}`, action: () => navigate('characters') });
+        }
+      });
+      (state.locations || []).forEach(l => {
+        if ((l.name + l.description).toLowerCase().includes(q)) {
+          hits.push({ label: `สถานที่: ${l.name}`, action: () => navigate('locations') });
+        }
+      });
+      (state.rules || []).forEach(r => {
+        if ((r.title + r.detail).toLowerCase().includes(q)) {
+          hits.push({ label: `กฎ: ${r.title}`, action: () => navigate('rules') });
+        }
+      });
+      (state.plots || []).forEach(p => {
+        if ((p.title + p.detail + p.characters).toLowerCase().includes(q)) {
+          hits.push({ label: `ปม: ${p.title}`, action: () => navigate('plots') });
+        }
+      });
+
       panel.classList.remove('hidden');
-      window._searchHits = hits;
-      list.innerHTML = hits.length ? hits.slice(0, 12).map((h, i) => `<button onclick="window._searchHits[${i}].action(); clearGlobalSearch();" class="text-left px-3 py-2 rounded-xl t-bg border text-xs font-medium truncate">${escapeHtml(h.label)}</button>`).join('') : '<p class="text-xs t-muted col-span-full">ไม่พบข้อมูลที่ตรงกับคำค้นหา</p>';
+      if (!hits.length) {
+        list.innerHTML = '<p class="text-xs t-muted col-span-full">ไม่พบข้อมูลที่ตรงกับคำค้นหา</p>';
+      } else {
+        window._searchHits = hits;
+        list.innerHTML = hits.slice(0, 12).map((h, i) => `
+          <button type="button" onclick="window._searchHits[${i}].action(); clearGlobalSearch();" class="text-left px-3 py-2 rounded-xl t-bg border text-xs font-medium truncate">
+            ${escapeHtml(h.label)}
+          </button>
+        `).join('');
+      }
     }
 
-    function clearGlobalSearch() { document.getElementById('globalSearch').value = ''; document.getElementById('searchResultsPanel').classList.add('hidden'); }
-    function deleteItem(col, id, rerender) { state[col] = state[col].filter(x => x.id !== id); saveState(); rerender(); showToast('ลบรายการแล้ว'); }
+    function clearGlobalSearch() {
+      const inp = document.getElementById('globalSearch');
+      if (inp) inp.value = '';
+      document.getElementById('searchResultsPanel')?.classList.add('hidden');
+    }
 
     function exportJSON() {
-      syncActiveNovelToLibrary();
       const blob = new Blob([JSON.stringify(library, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
-      a.href = url; a.download = `${(state.overview.title || 'novel-library').replace(/[^\u0E00-\u0E7Fa-zA-Z0-9_-]+/g, '_')}-backup.json`;
-      a.click(); URL.revokeObjectURL(url); showToast('ส่งออกไฟล์สำรอง JSON (ทุกเรื่องในคลัง) แล้ว');
+      const title = (state.overview?.title || 'novel-notebook').replace(/[^\u0E00-\u0E7Fa-zA-Z0-9_-]+/g, '_');
+      a.href = url;
+      a.download = `${title}-backup.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('ส่งออกไฟล์สำรอง JSON แล้ว');
     }
 
     function importJSON(event) {
       const file = event.target.files?.[0];
       if (!file) return;
-      const r = new FileReader();
-      r.onload = () => {
+      const reader = new FileReader();
+      reader.onload = () => {
         try {
-          const parsed = JSON.parse(r.result);
-          library = normalizeToLibrary(parsed);
-          state = library.novels[library.activeNovelId];
-          currentChapterId = state.chapters[0]?.id || null;
-          renderNovelSelector();
+          const parsed = JSON.parse(reader.result);
+          window.applyCloudState(parsed);
           saveState();
-          renderCurrentPage();
           showToast('นำเข้าข้อมูลสำเร็จ');
+        } catch (_) {
+          showToast('ไฟล์ JSON ไม่ถูกต้อง');
         }
-        catch (_) { showToast('ไฟล์ JSON ไม่ถูกต้อง'); }
       };
-      r.readAsText(file); event.target.value = '';
+      reader.readAsText(file);
+      event.target.value = '';
     }
 
     function resetAllData() {
-      state = { ...createEmptyState(), id: library.activeNovelId };
-      library.novels[library.activeNovelId] = state;
+      library = createEmptyLibrary();
+      getActiveNovel();
       currentChapterId = null;
+      renderNovelSelector();
       saveState();
       renderCurrentPage();
-      showToast('ล้างข้อมูลเรื่องปัจจุบันเป็นค่าว่างแล้ว');
+      showToast('ล้างข้อมูลทั้งหมดเป็นค่าว่างแล้ว');
     }
-
-    function importJSON(event) {
-      const file = event.target.files?.[0];
-      if (!file) return;
-      const r = new FileReader();
-      r.onload = () => {
-        try { state = { ...createEmptyState(), ...JSON.parse(r.result) }; currentChapterId = state.chapters[0]?.id || null; saveState(); renderCurrentPage(); showToast('นำเข้าข้อมูลสำเร็จ'); }
-        catch (_) { showToast('ไฟล์ JSON ไม่ถูกต้อง'); }
-      };
-      r.readAsText(file); event.target.value = '';
-    }
-
-    function resetAllData() { state = createEmptyState(); currentChapterId = null; saveState(); renderCurrentPage(); showToast('ล้างข้อมูลทั้งหมดเป็นค่าว่างแล้ว'); }
-    function openModal(title, html) { document.getElementById('modalTitle').textContent = title; document.getElementById('modalBody').innerHTML = html; const bd = document.getElementById('modalBackdrop'); bd.classList.remove('hidden'); bd.classList.add('flex'); }
-    function closeModal() { const bd = document.getElementById('modalBackdrop'); bd.classList.add('hidden'); bd.classList.remove('flex'); }
-    function escapeHtml(s) { return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
-    function escapeAttr(s) { return escapeHtml(s).replace(/'/g, '&#39;'); }
-
-    // คัดลอกต้นฉบับบทปัจจุบันแล้วเปิดหน้า Google Docs (พร้อมให้เลือกสร้างเอกสารใหม่หรือวางลิงก์เอกสารที่เชื่อมต่อไว้)
-    function exportChapterToGoogleDocs() {
-      const chap = state.chapters.find(c => c.id === currentChapterId);
-      if (!chap) { showToast('กรุณาเลือกบทก่อนครับ'); return; }
-      const header = `${state.overview.title ? state.overview.title + ' — ' : ''}บทที่ ${chap.number || ''} ${chap.title || ''}`.trim();
-      const fullText = `${header}\n\n${chap.summary ? '[สรุปย่อ]\n' + chap.summary + '\n\n' : ''}${chap.content || ''}`;
-
-      const temp = document.createElement('textarea');
-      temp.value = fullText;
-      document.body.appendChild(temp);
-      temp.select();
-      try {
-        document.execCommand('copy');
-      } catch (_) {}
-      document.body.removeChild(temp);
-
-      const savedDocUrl = window._gdocsUrl || '';
-      openModal('📄 เชื่อมต่อกับ Google Docs', `
-        <div class="space-y-3 text-sm">
-          <p class="t-muted text-xs">คัดลอกเนื้อหา <strong>${escapeHtml(header)}</strong> ไว้ในคลิปบอร์ดเรียบร้อยแล้ว</p>
-          <div>
-            <label class="block text-xs t-muted mb-1">ลิงก์เอกสาร Google Docs ของคุณ (ไม่บังคับ)</label>
-            <input id="gdocsUrlInput" type="url" value="${escapeAttr(savedDocUrl)}" placeholder="https://docs.google.com/document/d/..." class="w-full px-3 py-2 rounded-xl t-bg border text-sm" />
-          </div>
-          <div class="flex flex-wrap justify-end gap-2 pt-2">
-            <button onclick="saveGDocsUrlAndOpen('https://docs.new')" class="px-4 py-2 rounded-xl t-surface-2 border text-xs font-medium">✨ สร้างเอกสารใหม่ (docs.new)</button>
-            <button onclick="saveGDocsUrlAndOpen()" class="px-4 py-2 rounded-xl t-accent text-xs font-medium">เปิด Google Docs ที่เชื่อมต่อ</button>
-          </div>
-          <p class="text-[11px] t-muted">เมื่อเปิดหน้า Google Docs แล้ว ให้กด <strong>Ctrl + V</strong> เพื่อวางต้นฉบับได้ทันทีครับ</p>
-        </div>
-      `);
-    }
-
-    function saveGDocsUrlAndOpen(fallbackUrl) {
-      const input = document.getElementById('gdocsUrlInput');
-      const url = (input?.value || '').trim();
-      if (url) window._gdocsUrl = url;
-      const target = fallbackUrl || url || 'https://docs.google.com/document/u/0/';
-      window.open(target, '_blank', 'noopener');
-      closeModal();
-      showToast('เปิด Google Docs แล้ว กด Ctrl + V เพื่อวางเนื้อหาได้เลย');
-    }
-
-    applyTheme(activeTheme);
-    renderNovelSelector();
-    updateApiKeyIndicator();
-    navigate('overview');
-  </script>
-</body>
-</html>
+    // โครงสร้างข้อมูลหลัก (รองรับคลังหลายเรื่อง โดยไม่บันทึกลงเครื่อง)
+// ... existing code ... -->
