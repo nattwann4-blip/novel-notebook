@@ -516,6 +516,9 @@
     window.cloudNotebook = {
       enabled: false,
       userId: '',
+      _db: null,
+      _docRef: null,
+      _saving: false,
       async init() {
         const setStatus = (msg) => {
           if (typeof window.updateCloudStatus === 'function') {
@@ -527,7 +530,7 @@
         };
 
         if (!firebaseConfigRaw) {
-          setStatus('โหมดออนไลน์ชั่วคราว (ไม่ลงเครื่อง)');
+          setStatus('อยู่ในหน่วยความจำ (ไม่ลงเครื่อง)');
           return;
         }
         try {
@@ -547,10 +550,11 @@
 
           this.enabled = true;
           this.userId = user.uid;
-          const docRef = doc(db, 'artifacts', appId, 'users', user.uid, 'notebook', 'main');
+          this._db = db;
+          this._docRef = doc(db, 'artifacts', appId, 'users', user.uid, 'notebook', 'main');
 
           // โหลดข้อมูลเริ่มต้นจากคลาวด์หากมี
-          const snap = await getDoc(docRef);
+          const snap = await getDoc(this._docRef);
           if (snap.exists() && snap.data()?.state) {
             window.applyCloudState?.(snap.data().state);
           } else if (window.getCurrentState) {
@@ -558,7 +562,7 @@
           }
 
           // ฟังการเปลี่ยนแปลงแบบเรียลไทม์
-          onSnapshot(docRef, (docSnap) => {
+          onSnapshot(this._docRef, (docSnap) => {
             if (docSnap.exists() && docSnap.data()?.state && !this._saving) {
               window.applyCloudState?.(docSnap.data().state, true);
             }
@@ -569,23 +573,29 @@
           setStatus('เชื่อมต่อคลาวด์แล้ว');
         } catch (e) {
           console.warn('Cloud init skipped:', e);
-          setStatus('ยังไม่ได้เชื่อมต่อคลาวด์');
+          setStatus('เชื่อมต่อคลาวด์ไม่สำเร็จ');
         }
       },
       async save(nextState) {
-        if (!this.enabled || !this.userId) return;
+        if (!this.enabled || !this.userId || !this._docRef) {
+          if (typeof window.updateCloudStatus === 'function') {
+            window.updateCloudStatus('อยู่ในหน่วยความจำ (ไม่ลงเครื่อง)');
+          }
+          return false;
+        }
         try {
           this._saving = true;
-          const firebaseConfig = JSON.parse(firebaseConfigRaw);
-          const app = initializeApp(firebaseConfig);
-          const db = getFirestore(app);
-          const docRef = doc(db, 'artifacts', appId, 'users', this.userId, 'notebook', 'main');
-          await setDoc(docRef, { state: nextState, updatedAt: Date.now() }, { merge: true });
+          await setDoc(this._docRef, { state: nextState, updatedAt: Date.now() }, { merge: true });
           if (typeof window.updateCloudStatus === 'function') {
             window.updateCloudStatus('บันทึกบนคลาวด์แล้ว');
           }
+          return true;
         } catch (e) {
           console.warn('Cloud save error:', e);
+          if (typeof window.updateCloudStatus === 'function') {
+            window.updateCloudStatus('บันทึกคลาวด์ไม่สำเร็จ');
+          }
+          return false;
         } finally {
           this._saving = false;
         }
